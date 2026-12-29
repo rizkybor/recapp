@@ -1,0 +1,22 @@
+# Sistem dan editor
+.DS_Store
+.vscode/
+.idea/
+.claude/
+
+# Modul dan hasil build
+node_modules/
+*.log
+*.ipa
+*.apk
+*.aab
+DerivedData/
+
+# Rahasia: hanya .env.example yang boleh ikut
+.env
+.env.*
+!.env.example
+
+# Rekaman uji
+*.m4a
+*.wav

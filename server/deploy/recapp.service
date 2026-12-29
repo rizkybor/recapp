@@ -1,0 +1,26 @@
+[Unit]
+Description=Recapp server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=recapp
+Group=recapp
+WorkingDirectory=/opt/recapp/current
+EnvironmentFile=/opt/recapp/shared/.env
+Environment=NODE_ENV=production HOST=127.0.0.1
+ExecStart=/opt/recapp/node/bin/node src/index.ts
+Restart=on-failure
+RestartSec=3
+
+# Batas supaya Recapp tidak mengganggu aplikasi lain di VPS ini.
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=128
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
