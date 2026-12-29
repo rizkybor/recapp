@@ -20,7 +20,11 @@ const ICONS = {
   info: { ios: 'info.circle.fill', android: 'info' },
   phone: { ios: 'iphone', android: 'smartphone' },
   server: { ios: 'sparkles', android: 'auto_awesome' },
+  wave: { ios: 'waveform', android: 'graphic_eq' },
+  people: { ios: 'person.2', android: 'group' },
+  pdf: { ios: 'arrow.down.doc', android: 'picture_as_pdf' },
   lock: { ios: 'lock.fill', android: 'lock' },
+  book: { ios: 'book.fill', android: 'menu_book' },
   chevron: { ios: 'chevron.right', android: 'chevron_right' },
 } as const;
 

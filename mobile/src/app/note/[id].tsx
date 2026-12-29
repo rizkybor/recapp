@@ -6,9 +6,12 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Share, View } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
-import { Button, Card, IconButton, Notice, T, Tabs, tick, TypeTag } from '@/components/ui';
+import { SpeakersCard, TranscriptCard } from '@/components/speakers';
+import { Button, Card, IconButton, Notice, Prose, T, Tabs, tick, TypeTag } from '@/components/ui';
 import { audioFile, deleteNote, getNote, listSessions, saveContent, useLive } from '@/lib/db';
-import { formatDate, formatDuration, noteToText } from '@/lib/format';
+import { count, formatDate, formatDuration, itemsToText, noteToText, tasksToText } from '@/lib/format';
+import { showMoment } from '@/lib/moment';
+import { exportPdf } from '@/lib/pdf';
 import { createOverview, processNote } from '@/lib/process';
 import { openRecorder } from '@/lib/recorder';
 import { makeStyles, radius, space, useColors } from '@/lib/theme';
@@ -20,7 +23,7 @@ export default function NoteScreen() {
   if (!note) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <T tone="muted">Catatan ini sudah tidak ada.</T>
+        <T tone="muted">This note no longer exists.</T>
       </View>
     );
   }
@@ -31,20 +34,20 @@ function NoteView({ note }: { note: Note }) {
   const insets = useSafeAreaInsets();
   const c = useColors();
   const s = useStyles();
-  const [tab, setTab] = useState<'ringkasan' | 'tugas' | 'transkrip'>('ringkasan');
+  const [tab, setTab] = useState<'summary' | 'tasks' | 'transcript'>('summary');
   const { content } = note;
   const ready = note.status === 'ready' && content;
 
   const open = content?.tasks.filter((t) => !t.done).length ?? 0;
   const tabs = [
-    { value: 'ringkasan' as const, label: 'Ringkasan' },
-    { value: 'tugas' as const, label: open > 0 ? `Tugas (${open})` : 'Tugas' },
-    { value: 'transkrip' as const, label: 'Transkrip' },
+    { value: 'summary' as const, label: 'Summary' },
+    { value: 'tasks' as const, label: open > 0 ? `Tasks (${open})` : 'Tasks' },
+    { value: 'transcript' as const, label: 'Transcript' },
   ];
 
   return (
     <View style={{ flex: 1 }}>
-      <Header note={note} deleteText="Catatan dan rekamannya akan dihapus dari HP ini." />
+      <Header note={note} deleteText="The note and its recording will be deleted from this phone." />
       <ScrollView contentContainerStyle={[s.page, { paddingBottom: (ready ? 0 : insets.bottom) + space.xl }]}>
         <View style={{ gap: 10 }}>
           <TypeTag type={note.type} />
@@ -55,7 +58,7 @@ function NoteView({ note }: { note: Note }) {
         <Player note={note} />
 
         {!note.parentId && (
-          <Button kind="secondary" icon="mic" label="Rekam sesi berikutnya" onPress={() => openRecorder(note.id)} />
+          <Button kind="secondary" icon="mic" label="Record next session" onPress={() => openRecorder(note.id)} />
         )}
 
         {note.status === 'processing' && (
@@ -63,18 +66,18 @@ function NoteView({ note }: { note: Note }) {
             <View style={s.processing}>
               <ActivityIndicator color={c.primary} />
               <View style={{ flex: 1 }}>
-                <T v="heading">Sedang membuat catatan</T>
-                <T v="small" tone="muted">Rekaman sudah aman tersimpan di HP. Anda boleh menutup layar ini.</T>
+                <T v="heading">Writing your notes</T>
+                <T v="small" tone="muted">Your recording is safe on this phone. You can leave this screen.</T>
               </View>
             </View>
           </Card>
         )}
 
         {note.status === 'error' && (
-          <Card title="Catatan belum berhasil dibuat">
+          <Card title="Notes could not be created">
             <T>{note.error}</T>
-            <T v="small" tone="muted">Rekaman tetap tersimpan di HP.</T>
-            <Button label="Coba lagi" onPress={() => void processNote(note.id, { restartFailed: true })} />
+            <T v="small" tone="muted">Your recording is still on this phone.</T>
+            <Button label="Try again" onPress={() => void processNote(note.id, { restartFailed: true })} />
           </Card>
         )}
 
@@ -82,23 +85,24 @@ function NoteView({ note }: { note: Note }) {
           <>
             {note.isDemo && (
               <Notice
-                action={{ label: 'Buat catatan dari rekaman ini', onPress: () => void processNote(note.id, { restartFailed: true }) }}>
-                Ini catatan contoh dari versi lama, bukan isi rekaman Anda.
+                action={{ label: 'Create notes from this recording', onPress: () => void processNote(note.id, { restartFailed: true }) }}>
+                This is a sample note from an older version, not your recording.
               </Notice>
             )}
             <Tabs options={tabs} value={tab} onChange={setTab} />
-            {tab === 'ringkasan' && <Summary content={content} />}
-            {tab === 'tugas' && <Tasks content={content} onToggle={(i) => toggleTask(note, i)} />}
-            {tab === 'transkrip' && (
-              <Card>
-                <T selectable>{note.transcript || 'Transkrip tidak tersedia.'}</T>
-              </Card>
+            {tab === 'summary' && (
+              <>
+                <Summary content={content} />
+                <SpeakersCard note={note} />
+              </>
             )}
+            {tab === 'tasks' && <Tasks content={content} onToggle={(i) => toggleTask(note, i)} />}
+            {tab === 'transcript' && <TranscriptCard note={note} />}
           </>
         )}
       </ScrollView>
 
-      {ready && <ShareBar text={noteToText(note)} />}
+      {ready && <ShareBar note={note} />}
     </View>
   );
 }
@@ -109,15 +113,15 @@ function MeetingView({ meeting }: { meeting: Note }) {
   const s = useStyles();
   const sessions = useLive(() => listSessions(meeting.id));
   const { content, status } = meeting;
-  const [tab, setTab] = useState<'recap' | 'tugas' | 'sesi'>(content ? 'recap' : 'sesi');
+  const [tab, setTab] = useState<'recap' | 'tasks' | 'sessions'>(content ? 'recap' : 'sessions');
   const waiting = sessions.filter((x) => x.status === 'processing').length;
   const failed = sessions.filter((x) => x.status === 'error').length;
   const usable = sessions.length - waiting - failed;
   const open = content?.tasks.filter((t) => !t.done).length ?? 0;
   const tabs = [
     { value: 'recap' as const, label: 'Recap' },
-    { value: 'tugas' as const, label: open > 0 ? `Tugas (${open})` : 'Tugas' },
-    { value: 'sesi' as const, label: `Sesi (${sessions.length})` },
+    { value: 'tasks' as const, label: open > 0 ? `Tasks (${open})` : 'Tasks' },
+    { value: 'sessions' as const, label: `Sessions (${sessions.length})` },
   ];
 
   function create() {
@@ -126,21 +130,21 @@ function MeetingView({ meeting }: { meeting: Note }) {
       void createOverview(meeting.id);
     };
     if (!content) return start();
-    Alert.alert('Perbarui recap keseluruhan?', 'Recap disusun ulang dari semua sesi. Hasil edit pada recap keseluruhan akan diganti.', [
-      { text: 'Batal', style: 'cancel' },
-      { text: 'Perbarui', onPress: start },
+    Alert.alert('Update the overall recap?', 'It will be rewritten from all sessions. Your edits to the overall recap will be replaced.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Update', onPress: start },
     ]);
   }
 
   return (
     <View style={{ flex: 1 }}>
-      <Header note={meeting} deleteText={`Seluruh ${sessions.length} sesi beserta rekamannya akan dihapus dari HP ini.`} />
+      <Header note={meeting} deleteText={`All sessions (${sessions.length}) and their recordings will be deleted from this phone.`} />
       <ScrollView contentContainerStyle={[s.page, { paddingBottom: (content ? 0 : insets.bottom) + space.xl }]}>
         <View style={{ gap: 10 }}>
           <TypeTag type={meeting.type} />
           <T v="display" accessibilityRole="header">{meeting.title}</T>
           <T v="small" tone="muted">
-            {[formatDate(meeting.createdAt), `${sessions.length} sesi`, formatDuration(sessions.reduce((sum, x) => sum + x.durationMs, 0))].join('  ·  ')}
+            {[formatDate(meeting.createdAt), count(sessions.length, 'session'), formatDuration(sessions.reduce((sum, x) => sum + x.durationMs, 0))].join('  ·  ')}
           </T>
         </View>
 
@@ -149,44 +153,44 @@ function MeetingView({ meeting }: { meeting: Note }) {
             <View style={s.processing}>
               <ActivityIndicator color={c.primary} />
               <View style={{ flex: 1 }}>
-                <T v="heading">Sedang menyusun recap keseluruhan</T>
-                <T v="small" tone="muted">Anda boleh menutup layar ini.</T>
+                <T v="heading">Writing the overall recap</T>
+                <T v="small" tone="muted">You can leave this screen.</T>
               </View>
             </View>
           </Card>
         )}
 
         {(status === 'draft' || status === 'error') && (
-          <Card title={status === 'error' ? 'Recap keseluruhan belum berhasil' : content ? 'Ada perubahan pada sesi' : 'Recap keseluruhan'}>
+          <Card title={status === 'error' ? 'Overall recap failed' : content ? 'Sessions have changed' : 'Overall recap'}>
             <T tone={status === 'error' ? 'text' : 'muted'}>
               {status === 'error'
                 ? meeting.error
                 : content
-                  ? 'Perbarui agar recap memuat isi sesi yang terakhir.'
-                  : 'Gabungkan semua sesi menjadi satu ringkasan dan satu daftar tugas.'}
+                  ? 'Update the recap to include the latest sessions.'
+                  : 'Combine every session into one summary and one task list.'}
             </T>
-            {waiting > 0 && <T v="small" tone="muted">Menunggu {waiting} sesi selesai diproses.</T>}
-            {waiting === 0 && failed > 0 && <T v="small" tone="record">{failed} sesi gagal diproses dan tidak ikut digabungkan.</T>}
-            <Button icon="server" label={content ? 'Perbarui recap' : 'Buat recap keseluruhan'} disabled={waiting > 0 || usable === 0} onPress={create} />
+            {waiting > 0 && <T v="small" tone="muted">Waiting for {count(waiting, 'session')} to finish.</T>}
+            {waiting === 0 && failed > 0 && <T v="small" tone="record">{count(failed, 'session')} failed and will be left out.</T>}
+            <Button icon="server" label={content ? 'Update recap' : 'Create overall recap'} disabled={waiting > 0 || usable === 0} onPress={create} />
           </Card>
         )}
 
         {content && (
           <>
-            {meeting.isDemo && <Notice>Recap ini memuat catatan contoh dari versi lama.</Notice>}
+            {meeting.isDemo && <Notice>This recap includes sample notes from an older version.</Notice>}
             <Tabs options={tabs} value={tab} onChange={setTab} />
           </>
         )}
         {content && tab === 'recap' && <Summary content={content} />}
-        {content && tab === 'tugas' && <Tasks content={content} onToggle={(i) => toggleTask(meeting, i)} />}
-        {(!content || tab === 'sesi') && (
+        {content && tab === 'tasks' && <Tasks content={content} onToggle={(i) => toggleTask(meeting, i)} />}
+        {(!content || tab === 'sessions') && (
           <>
             {sessions.map((x, i) => <SessionRow key={x.id} session={x} number={i + 1} />)}
-            <Button kind="secondary" icon="mic" label="Rekam sesi berikutnya" onPress={() => openRecorder(meeting.id)} />
+            <Button kind="secondary" icon="mic" label="Record next session" onPress={() => openRecorder(meeting.id)} />
           </>
         )}
       </ScrollView>
-      {content && status === 'ready' && <ShareBar text={noteToText(meeting, sessions)} />}
+      {content && status === 'ready' && <ShareBar note={meeting} sessions={sessions} />}
     </View>
   );
 }
@@ -203,8 +207,8 @@ function SessionRow({ session, number }: { session: Note; number: number }) {
       <View style={{ flex: 1, gap: 3 }}>
         <T v="heading" numberOfLines={2}>{sessionName(session)}</T>
         {session.status === 'ready' && session.content && <T v="small" tone="muted" numberOfLines={3}>{session.content.summary}</T>}
-        {session.status === 'processing' && <T v="small" tone="primary">Sedang membuat catatan…</T>}
-        {session.status === 'error' && <T v="small" tone="record">Gagal. Buka untuk mencoba lagi.</T>}
+        {session.status === 'processing' && <T v="small" tone="primary">Writing your notes…</T>}
+        {session.status === 'error' && <T v="small" tone="record">Failed. Open to try again.</T>}
         <T v="small">{`${formatDate(session.createdAt)}  ·  ${formatDuration(session.durationMs)}`}</T>
       </View>
       <Icon name="chevron" color={c.muted} size={14} />
@@ -220,14 +224,15 @@ function toggleTask(note: Note, index: number) {
 
 function Header({ note, deleteText }: { note: Note; deleteText: string }) {
   function confirmDelete() {
-    Alert.alert('Hapus catatan?', deleteText, [
-      { text: 'Batal', style: 'cancel' },
+    Alert.alert('Delete this note?', deleteText, [
+      { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Hapus',
+        text: 'Delete',
         style: 'destructive',
         onPress: () => {
           router.back();
           deleteNote(note);
+          showMoment({ kind: 'deleted', title: isMeeting(note) ? 'Meeting deleted' : 'Note deleted' });
         },
       },
     ]);
@@ -240,7 +245,7 @@ function Header({ note, deleteText }: { note: Note; deleteText: string }) {
             {note.status === 'ready' && note.content && (
               <IconButton name="edit" label="Edit" onPress={() => router.push({ pathname: '/edit/[id]', params: { id: note.id } })} />
             )}
-            <IconButton name="trash" label="Hapus catatan" onPress={confirmDelete} />
+            <IconButton name="trash" label="Delete note" onPress={confirmDelete} />
           </View>
         ),
       }}
@@ -248,10 +253,12 @@ function Header({ note, deleteText }: { note: Note; deleteText: string }) {
   );
 }
 
-function ShareBar({ text }: { text: string }) {
+function ShareBar({ note, sessions }: { note: Note; sessions?: Note[] }) {
+  const text = noteToText(note, sessions);
   const insets = useSafeAreaInsets();
   const s = useStyles();
   const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   async function copy() {
     await Clipboard.setStringAsync(text);
@@ -259,13 +266,27 @@ function ShareBar({ text }: { text: string }) {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  async function pdf() {
+    setExporting(true);
+    try {
+      await exportPdf(note, sessions);
+    } catch {
+      Alert.alert('PDF could not be created', 'Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <View style={[s.actions, { paddingBottom: insets.bottom + space.md }]}>
       <View style={{ flex: 1 }}>
-        <Button kind="secondary" icon={copied ? 'check' : 'copy'} label={copied ? 'Tersalin' : 'Salin'} onPress={copy} />
+        <Button kind="secondary" icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy'} onPress={copy} />
       </View>
-      <View style={{ flex: 1.5 }}>
-        <Button icon="share" label="Bagikan" onPress={() => void Share.share({ message: text })} />
+      <View style={{ flex: 1 }}>
+        <Button kind="secondary" icon="pdf" label="PDF" busy={exporting} onPress={pdf} />
+      </View>
+      <View style={{ flex: 1.2 }}>
+        <Button icon="share" label="Share" onPress={() => void Share.share({ message: text })} />
       </View>
     </View>
   );
@@ -276,15 +297,17 @@ function Summary({ content }: { content: NoteContent }) {
   const s = useStyles();
   return (
     <>
-      <T selectable>{content.summary}</T>
+      <Card title="Summary" copyText={content.summary}>
+        <Prose>{content.summary}</Prose>
+      </Card>
       {content.sections
         .filter((x) => x.items.length > 0)
         .map((section) => (
-          <Card key={section.heading} title={section.heading}>
+          <Card key={section.heading} title={section.heading} copyText={`${section.heading}\n${itemsToText(section.items)}`}>
             {section.items.map((item, i) => (
               <View key={i} style={s.item}>
                 <View style={[s.bullet, { backgroundColor: c.primary }]} />
-                <T selectable style={{ flex: 1 }}>{item}</T>
+                <Prose style={{ flex: 1 }}>{item}</Prose>
               </View>
             ))}
           </Card>
@@ -296,9 +319,9 @@ function Summary({ content }: { content: NoteContent }) {
 function Tasks({ content, onToggle }: { content: NoteContent; onToggle: (i: number) => void }) {
   const c = useColors();
   const s = useStyles();
-  if (content.tasks.length === 0) return <T tone="muted">Tidak ada tugas di catatan ini. Tekan Edit untuk menambahkan.</T>;
+  if (content.tasks.length === 0) return <T tone="muted">No tasks in this note. Tap Edit to add one.</T>;
   return (
-    <Card>
+    <Card title="Tasks" copyText={tasksToText(content.tasks)}>
       {content.tasks.map((t, i) => (
         <Pressable
           key={i}
@@ -311,7 +334,7 @@ function Tasks({ content, onToggle }: { content: NoteContent; onToggle: (i: numb
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="label" tone={t.done ? 'muted' : 'text'} style={t.done && { textDecorationLine: 'line-through' }}>{t.task}</T>
-            <T v="small" tone="muted">{[t.owner ?? 'Belum ada penanggung jawab', t.due].filter(Boolean).join('  ·  ')}</T>
+            <T v="small" tone="muted">{[t.owner ?? 'No owner yet', t.due].filter(Boolean).join('  ·  ')}</T>
           </View>
         </Pressable>
       ))}
@@ -332,7 +355,7 @@ function Player({ note }: { note: Note }) {
   const navigation = useNavigation();
   // Berhenti saat layar lain dibuka, agar suaranya tidak ikut terekam di sesi berikutnya.
   useEffect(() => navigation.addListener('blur', () => player.pause()), [navigation, player]);
-  if (!source) return <T v="small" tone="muted">File rekaman tidak ditemukan.</T>;
+  if (!source) return <T v="small" tone="muted">Recording file not found.</T>;
 
   async function toggle() {
     if (status.playing) return player.pause();
@@ -346,14 +369,14 @@ function Player({ note }: { note: Note }) {
     <View style={s.player}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={status.playing ? 'Jeda' : 'Putar rekaman'}
+        accessibilityLabel={status.playing ? 'Pause' : 'Play recording'}
         onPress={() => void toggle()}
         style={({ pressed }) => [s.play, pressed && { opacity: 0.7 }]}>
         <Icon name={status.playing ? 'pause' : 'play'} color={c.onPrimary} size={20} />
       </Pressable>
       <View style={{ flex: 1 }}>
         <Pressable
-          accessibilityLabel="Posisi rekaman"
+          accessibilityLabel="Playback position"
           onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
           onPress={(e) => {
             if (width > 0) void player.seekTo((e.nativeEvent.locationX / width) * total);

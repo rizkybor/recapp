@@ -5,46 +5,48 @@ import type { NoteType } from './types';
 /** Sumber nilai desain Recapp. Panduan pemakaiannya ada di design/README.md. */
 export const palette = {
   light: {
-    bg: '#F4F6FA',
+    splash: '#FFFFFF',
+    bg: '#F5F6F8',
     surface: '#FFFFFF',
-    line: '#DFE3EC',
-    text: '#12172B',
-    muted: '#5A6178',
-    primary: '#1F3FBF',
+    line: '#E1E4EA',
+    text: '#0E1116',
+    muted: '#5B626F',
+    primary: '#0E1116',
     onPrimary: '#FFFFFF',
-    primarySoft: '#E6EBFB',
+    primarySoft: '#E9EBEF',
     record: '#CF3527',
     onRecord: '#FFFFFF',
     recordSoft: '#FEF3F1',
     notice: '#FFF3D6',
     onNotice: '#6B4700',
-    meeting: '#1F3FBF',
-    meetingSoft: '#E6EBFB',
+    meeting: '#1D4ED8',
+    meetingSoft: '#E4ECFD',
     briefing: '#0B6E69',
     briefingSoft: '#DDF1EF',
-    evaluasi: '#8A3A86',
-    evaluasiSoft: '#F6E6F5',
+    evaluasi: '#8A4B00',
+    evaluasiSoft: '#FDEFD9',
   },
   dark: {
-    bg: '#0C1020',
-    surface: '#171C30',
-    line: '#2B324C',
-    text: '#F0F2FA',
-    muted: '#A3ABC4',
-    primary: '#9DB1FF',
-    onPrimary: '#0C1020',
-    primarySoft: '#232C54',
+    splash: '#0E1116',
+    bg: '#0B0D10',
+    surface: '#16191E',
+    line: '#2B2F37',
+    text: '#F3F4F6',
+    muted: '#A6ADB9',
+    primary: '#F3F4F6',
+    onPrimary: '#0E1116',
+    primarySoft: '#2A2E36',
     record: '#FF7A68',
     onRecord: '#1F0805',
     recordSoft: '#40201F',
     notice: '#3A2E12',
     onNotice: '#FFDF9B',
-    meeting: '#9DB1FF',
-    meetingSoft: '#232C54',
+    meeting: '#9DBBFF',
+    meetingSoft: '#1B2A4A',
     briefing: '#6FD3CB',
     briefingSoft: '#143B3B',
-    evaluasi: '#EBA3E5',
-    evaluasiSoft: '#41233F',
+    evaluasi: '#FFC078',
+    evaluasiSoft: '#40290E',
   },
 } as const;
 
@@ -52,13 +54,16 @@ export type Colors = Record<keyof (typeof palette)['light'], string>;
 
 /** Layar rekam selalu gelap, agar jelas bahwa mikrofon sedang dipakai. */
 export const stage = {
-  bg: '#16246B',
-  raised: '#27367F',
+  bg: '#0E1116',
+  raised: '#242830',
   text: '#FFFFFF',
-  muted: '#C3CCF2',
+  muted: '#B4BAC6',
   record: '#FF6B57',
   onRecord: '#2A0A05',
 } as const;
+
+/** Warna logo, sama di semua mode. */
+export const brand = { ink: '#0E1116', paper: '#FFFFFF', dot: '#FF4B36' } as const;
 
 const font = (ios: string, android: string) => Platform.select({ ios, default: android });
 export const fonts = {

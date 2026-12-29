@@ -1,12 +1,12 @@
-import { type Note, sessionName, TYPE_LABEL } from './types';
+import { type Note, sessionName, type Task, TYPE_LABEL } from './types';
 
-const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const two = (n: number) => String(n).padStart(2, '0');
 
 export function formatDate(ms: number) {
   const d = new Date(ms);
-  return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${two(d.getHours())}.${two(d.getMinutes())}`;
+  return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 export function formatDuration(ms: number) {
@@ -15,6 +15,19 @@ export function formatDuration(ms: number) {
   const m = Math.floor((total % 3600) / 60);
   return h > 0 ? `${h}:${two(m)}:${two(total % 60)}` : `${two(m)}:${two(total % 60)}`;
 }
+
+export const itemsToText = (items: string[]) => items.map((i) => `• ${i}`).join('\n');
+
+export const tasksToText = (tasks: Task[]) =>
+  tasks
+    .map((t) => {
+      const meta = [t.owner, t.due].filter(Boolean).join(', ');
+      return `${t.done ? '✅' : '⬜'} ${t.task}${meta ? ` (${meta})` : ''}`;
+    })
+    .join('\n');
+
+export const speakersToText = (speakers: { label: string; points: string[] }[]) =>
+  speakers.map((s) => [s.label, itemsToText(s.points)].filter(Boolean).join('\n')).join('\n\n');
 
 /** Teks siap kirim; *tebal* mengikuti format WhatsApp. Untuk rapat, ringkasan setiap sesi ikut disertakan. */
 export function noteToText(note: Note, sessions: Note[] = []) {
@@ -25,26 +38,28 @@ export function noteToText(note: Note, sessions: Note[] = []) {
     content.summary,
     ...content.sections
       .filter((s) => s.items.length > 0)
-      .map((s) => `*${s.heading}*\n${s.items.map((i) => `• ${i}`).join('\n')}`),
+      .map((s) => `*${s.heading}*\n${itemsToText(s.items)}`),
   ];
   if (content.tasks.length > 0) {
-    const lines = content.tasks.map((t) => {
-      const meta = [t.owner, t.due].filter(Boolean).join(', ');
-      return `${t.done ? '✅' : '⬜'} ${t.task}${meta ? ` (${meta})` : ''}`;
-    });
-    blocks.push(`*Tugas*\n${lines.join('\n')}`);
+    blocks.push(`*Tasks*\n${tasksToText(content.tasks)}`);
   }
+  const spoke = content.speakers?.filter((s) => s.points.length > 0) ?? [];
+  if (spoke.length > 0) blocks.push(`*Who said what*\n${speakersToText(spoke)}`);
   const recaps = sessions.filter((s) => s.content);
   if (recaps.length > 0) {
-    blocks.push('*Per sesi*', ...recaps.map((s, i) => `*${i + 1}. ${sessionName(s)}*\n${s.content!.summary}`));
+    blocks.push('*By session*', ...recaps.map((s, i) => `*${i + 1}. ${sessionName(s)}*\n${s.content!.summary}`));
   }
-  if (note.isDemo) blocks.push('_Catatan contoh_');
+  if (note.isDemo) blocks.push('_Sample note_');
   return blocks.filter(Boolean).join('\n\n');
 }
 
+export const formatNumber = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
+
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 export const formatTime = (ms: number) => {
   const d = new Date(ms);
-  return `${two(d.getHours())}.${two(d.getMinutes())}`;
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
 };
 
 /** Mengelompokkan catatan (sudah urut dari yang terbaru) menurut hari. */
@@ -56,7 +71,7 @@ export function groupByDay(notes: Note[], now = new Date()) {
   for (const note of notes) {
     const d = new Date(note.createdAt);
     const day = startOf(d);
-    const title = day === today ? 'Hari ini' : day === yesterday ? 'Kemarin' : `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    const title = day === today ? 'Today' : day === yesterday ? 'Yesterday' : `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
     const last = groups.at(-1);
     if (last?.title === title) last.data.push(note);
     else groups.push({ title, data: [note] });

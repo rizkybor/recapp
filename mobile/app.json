@@ -3,7 +3,7 @@
     "name": "Recapp",
     "slug": "recapp",
     "scheme": "recapp",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,8 +15,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.rizkybor.recapp",
       "infoPlist": {
-        "CFBundleDevelopmentRegion": "id",
-        "NSLocalNetworkUsageDescription": "Recapp menghubungi server Recapp di jaringan Anda untuk membuat catatan."
+        "CFBundleDevelopmentRegion": "en"
       },
       "icon": {
         "light": "./assets/icon.png",
@@ -27,11 +26,12 @@
     "android": {
       "package": "com.rizkybor.recapp",
       "adaptiveIcon": {
-        "backgroundColor": "#2039BE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "allowBackup": false
     },
     "plugins": [
       "expo-router",
@@ -40,7 +40,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Recapp memakai mikrofon untuk merekam rapat, briefing, atau evaluasi Anda.",
+          "microphonePermission": "Recapp uses the microphone to record your meetings, briefings and evaluations.",
           "enableBackgroundRecording": true
         }
       ],
@@ -59,13 +59,25 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
-          "imageWidth": 120,
-          "backgroundColor": "#16246B"
+          "imageWidth": 160,
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0E1116"
+          }
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Recapp uses Face ID to unlock your notes."
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "description": "Every voice, clearly recapped. Recapp is a smart recorder for meetings, briefings and evaluations. It tells each speaker apart, then turns the conversation into decisions, tasks and a recap your team can act on."
   }
 }

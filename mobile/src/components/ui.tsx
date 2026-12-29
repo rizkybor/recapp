@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { type ReactNode, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, type TextInputProps, type TextProps, View } from 'react-native';
@@ -16,6 +17,11 @@ export function T({ v = 'body', tone = 'text', color, style, ...props }: TextPro
 }) {
   const c = useColors();
   return <Text {...props} style={[type[v], { color: color ?? c[tone] }, style]} />;
+}
+
+/** Paragraf hasil recap: rata kiri-kanan dan bisa dipilih. */
+export function Prose({ style, ...props }: TextProps) {
+  return <T selectable android_hyphenationFrequency="normal" {...props} style={[{ textAlign: 'justify' }, style]} />;
 }
 
 export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
@@ -61,6 +67,28 @@ export function IconButton({ name, label, onPress, color }: { name: IconName; la
   );
 }
 
+/** Ikon kecil untuk menyalin satu bagian; berubah menjadi centang sebentar setelah berhasil. */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const c = useColors();
+  const s = useStyles();
+  const [copied, setCopied] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={copied ? `${label} copied` : `Copy ${label}`}
+      hitSlop={8}
+      onPress={async () => {
+        await Clipboard.setStringAsync(text);
+        tick();
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      }}
+      style={({ pressed }) => [s.copy, pressed && s.dim]}>
+      <Icon name={copied ? 'check' : 'copy'} color={copied ? c.primary : c.muted} size={16} />
+    </Pressable>
+  );
+}
+
 export function TextButton({ label, onPress, color, strong }: { label: string; onPress: () => void; color?: string; strong?: boolean }) {
   const c = useColors();
   const s = useStyles();
@@ -73,7 +101,7 @@ export function TextButton({ label, onPress, color, strong }: { label: string; o
 
 /** Pilihan tunggal yang bisa digeser, misalnya filter jenis catatan. */
 export function Chips<V extends string>({ options, value, onChange, inset = true }: {
-  options: { value: V; label: string }[];
+  options: readonly { value: V; label: string }[];
   value: V;
   onChange: (v: V) => void;
   /** Jarak tepi layar; matikan di dalam kartu. */
@@ -164,11 +192,16 @@ export function TypeTag({ type: t }: { type: NoteType }) {
   );
 }
 
-export function Card({ title, children }: { title?: string; children: ReactNode }) {
+export function Card({ title, copyText, children }: { title?: string; copyText?: string; children: ReactNode }) {
   const s = useStyles();
   return (
     <View style={s.card}>
-      {title ? <T v="heading" accessibilityRole="header">{title}</T> : null}
+      {title ? (
+        <View style={s.cardHead}>
+          <T v="heading" accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
+          {copyText ? <CopyButton text={copyText} label={title} /> : null}
+        </View>
+      ) : null}
       {children}
     </View>
   );
@@ -213,7 +246,7 @@ export function Field({ label, hint, ...props }: TextInputProps & { label: strin
 const useStyles = makeStyles((c) => ({
   center: { textAlign: 'center', flexShrink: 1 },
   dim: { opacity: 0.55 },
-  button: { minHeight: 52, borderRadius: radius.md, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12 },
+  button: { minHeight: 52, borderRadius: radius.md, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 12 },
   iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   textButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.xs },
   chips: { gap: space.sm, paddingHorizontal: space.lg },
@@ -222,6 +255,8 @@ const useStyles = makeStyles((c) => ({
   tab: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -1 },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 },
   card: { backgroundColor: c.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  copy: { width: 30, height: 30, borderRadius: 9, margin: -4, alignItems: 'center', justifyContent: 'center', backgroundColor: c.primarySoft },
   notice: { flexDirection: 'row', gap: 10, backgroundColor: c.notice, borderRadius: radius.md, padding: 14 },
   input: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line, borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: fonts.regular, color: c.text },
   multiline: { minHeight: 104, textAlignVertical: 'top' },

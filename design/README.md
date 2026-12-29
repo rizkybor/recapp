@@ -1,6 +1,6 @@
 # Panduan desain Recapp
 
-Recapp mengubah suara rapat menjadi catatan yang siap ditindaklanjuti. Tampilannya tenang dan mudah dibaca, dengan satu titik merah yang selalu berarti mikrofon.
+Recapp mengubah suara rapat menjadi catatan yang siap ditindaklanjuti. Tampilannya tenang dan mudah dibaca, dengan warna netral dan satu titik merah yang selalu berarti mikrofon.
 
 ## Prinsip
 
@@ -11,20 +11,25 @@ Recapp mengubah suara rapat menjadi catatan yang siap ditindaklanjuti. Tampilann
 
 ## Logo
 
-Lembar catatan 3D dengan gelombang suara di atas dan satu baris tulisan di bawah. Bola merah di sudutnya adalah titik rekam: suara menjadi catatan.
+Huruf R dari satu garis yang menyambung, dengan titik rekam di dalamnya: suara yang ditangkap menjadi catatan.
 
-- `recapp-icon.png` untuk ikon aplikasi, dengan varian gelap dan tinted. `recapp-mark.png` (latar transparan) untuk layar pembuka dan materi lain. `recapp-mark-mono.svg` untuk cetak satu warna atau ukuran di bawah 29 px.
-- Sisakan ruang kosong di sekelilingnya minimal setengah lebar bola merah.
-- Jangan mengubah warna, sudut kemiringan, atau arah cahaya, dan jangan menambah bayangan baru.
-- Nama ditulis **Recapp**, dengan R besar dan dua huruf p.
+- **2D** (`recapp-2d-*`) adalah logo utama: ikon aplikasi, bagian atas layar, dan animasi pembuka. Di latar terang garisnya hitam, di latar gelap putih. `mono` untuk cetak satu warna.
+- **3D** (`recapp-3d-*`) untuk ukuran besar, minimal 100 px: halaman About, panduan, dan materi promosi. Jangan dipakai untuk ukuran kecil.
+- Warna logo hanya hitam `#0E1116`, putih, dan merah `#FF4B36`. Jangan memakai latar berwarna.
+- Sisakan ruang kosong di sekelilingnya minimal selebar titik merah. Jangan memiringkan, meregangkan, atau menghilangkan titiknya.
+- Nama ditulis **Recapp**, dan nama lengkapnya **Recapp Professional** dengan kata kedua lebih tipis.
 
-Semua gambar 3D dirender dari `design/3d/scene.js` (three.js), dengan ukuran dan sudut di `jobs.json`. Pakai berkas itu untuk membuat ikon baru agar bahan dan cahayanya sama.
+Kedua versi dibuat dari bentuk yang sama. Versi 3D dirender dari `design/3d/scene.js` (three.js): `node render.mjs jobs.json`, lalu `node export.mjs <folder repo>`.
+
+## Layar pembuka
+
+HP lebih dulu menampilkan titik merah saja. Aplikasi melanjutkannya: titik berdenyut, garis R tergambar mengelilinginya, lalu nama, garis pemuatan, versi, dan pembuatnya muncul. Lamanya sekitar 3,5 detik. Bila pengguna menyalakan Reduce Motion, logo langsung tampil utuh.
 
 ## Warna
 
-- `primary` (biru tinta) untuk tindakan utama, tautan, dan tab aktif.
+- `primary` (hitam, atau putih di mode gelap) untuk tindakan utama, tautan, dan tab aktif.
 - `bg` untuk latar layar, `surface` untuk kartu di atasnya. Kartu dibedakan dengan warna latar, tanpa garis tepi dan bayangan.
-- Setiap jenis catatan punya warna, ikon, dan nama sendiri: `meeting` biru, `briefing` hijau kebiruan, `evaluasi` ungu. Ketiganya selalu muncul bersama ikon atau nama.
+- Setiap jenis catatan punya warna, ikon, dan nama sendiri: `meeting` biru, `briefing` hijau kebiruan, `evaluasi` oranye. Ketiganya selalu muncul bersama ikon atau nama.
 - Layar rekam memakai kelompok `stage` yang selalu gelap, baik HP sedang dalam mode terang maupun gelap.
 - Semua pasangan teks dan latar memiliki kontras minimal 4,5:1 di kedua mode.
 
@@ -46,16 +51,18 @@ Tepi layar dan isi kartu memakai `space-lg`. Sudut kartu `radius-lg`, tombol `ra
 
 Gerakan hanya untuk memberi tahu keadaan, misalnya gelombang suara yang mengikuti mikrofon. Getaran ringan saat memilih, dan getaran sedang saat perekaman dimulai.
 
+Momen berhasil (key terpasang, rekaman tersimpan, recap jadi) dan hapus memakai `components/moment.tsx`: kartu kecil di tengah selama sekitar dua detik, tidak menghalangi sentuhan, dan tidak muncul saat merekam. Dengan Reduce Motion, gambarnya langsung tampil jadi.
+
 ## Bahasa
 
-Bahasa Indonesia yang sopan dan langsung, dengan huruf besar hanya di awal kalimat. Sapa dengan "Anda".
+Seluruh teks aplikasi berbahasa Inggris yang sederhana dan langsung, dengan huruf besar hanya di awal kalimat.
 
 | Pakai | Hindari |
 | --- | --- |
-| Rekam baru | Mulai Sekarang! |
-| Tidak bisa terhubung ke server. Periksa internet dan alamat server. | Error 503 |
-| Rekaman tetap tersimpan di HP. | Jangan khawatir! |
-| Buang rekaman ini? | Apakah Anda yakin? |
+| New recording | Get Started Now! |
+| Could not reach the server. Check your internet connection. | Error 503 |
+| Your recording is still on this phone. | Don't worry! |
+| Discard this recording? | Are you sure? |
 
 Pesan gagal menyebutkan apa yang terjadi, apa yang tetap aman, dan apa yang bisa dilakukan.
 

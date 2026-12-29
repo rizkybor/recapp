@@ -1,2 +1,72 @@
-[["out/icon.png","logo",{"size":1024,"scale":0.95,"dy":0.1,"bg":["#4A6DFF","#2039BE","#0F1A63"]}],["out/dark.png","logo",{"size":1024,"scale":0.95,"dy":0.1,"bg":["#26315F","#121A3A","#0A0E22"]}],["out/tinted.png","logo",{"size":1024,"scale":0.95,"dy":0.1,"grey":true,"bg":["#000","#000"]}],["out/mark.png","logo",{"size":1024,"scale":1.05,"dy":0.1}],["out/fg.png","logo",{"size":1024,"scale":0.62,"dy":0.1}],
-["out/meeting.png","meeting",{"size":1024,"scale":1.12,"dy":-0.1}],["out/briefing.png","briefing",{"size":1024,"scale":1.2}],["out/evaluasi.png","evaluasi",{"size":1024,"scale":1.15,"dy":0.1}]]
+[
+ [
+  "out/3d-light.png",
+  "logo",
+  {
+   "size": 1024,
+   "scale": 0.93,
+   "ink": true,
+   "bg": [
+    "#FFFFFF",
+    "#F6F7F8",
+    "#E4E6EA"
+   ]
+  }
+ ],
+ [
+  "out/3d-dark.png",
+  "logo",
+  {
+   "size": 1024,
+   "scale": 0.93,
+   "bg": [
+    "#3A3F47",
+    "#16191E",
+    "#060709"
+   ]
+  }
+ ],
+ [
+  "out/3d-mark.png",
+  "logo",
+  {
+   "size": 1024,
+   "scale": 1.05,
+   "ink": true
+  }
+ ],
+ [
+  "out/3d-mark-on-dark.png",
+  "logo",
+  {
+   "size": 1024,
+   "scale": 1.05
+  }
+ ],
+ [
+  "out/meeting.png",
+  "meeting",
+  {
+   "size": 1024,
+   "scale": 1.12,
+   "dy": -0.1
+  }
+ ],
+ [
+  "out/briefing.png",
+  "briefing",
+  {
+   "size": 1024,
+   "scale": 1.2
+  }
+ ],
+ [
+  "out/evaluasi.png",
+  "evaluasi",
+  {
+   "size": 1024,
+   "scale": 1.15,
+   "dy": 0.1
+  }
+ ]
+]

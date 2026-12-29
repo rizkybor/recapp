@@ -2,18 +2,31 @@ import { openAsBlob } from 'node:fs';
 
 import { UserError } from './errors.ts';
 
-type Utterance = { speaker?: number; transcript: string };
+type Word = { word: string; punctuated_word?: string; speaker?: number };
 
-/** Menggabungkan ucapan berurutan dari pembicara yang sama. */
-export function formatUtterances(utterances: Utterance[]): string {
+/**
+ * Menyusun transkrip per pembicara dari setiap kata. Potongan kalimat dari Deepgram tidak dipakai,
+ * karena satu potongan bisa berisi dua orang bila mereka bicara tanpa jeda.
+ */
+export function formatWords(words: Word[]): string {
   const turns: { speaker: number; text: string }[] = [];
-  for (const u of utterances) {
-    const speaker = u.speaker ?? 0;
+  for (const w of words) {
     const last = turns.at(-1);
-    if (last?.speaker === speaker) last.text += ` ${u.transcript}`;
-    else turns.push({ speaker, text: u.transcript });
+    const speaker = w.speaker ?? last?.speaker ?? 0;
+    const text = w.punctuated_word ?? w.word;
+    if (last?.speaker === speaker) last.text += ` ${text}`;
+    else turns.push({ speaker, text });
   }
-  return turns.map((t) => `Pembicara ${t.speaker + 1}: ${t.text}`).join('\n\n');
+  // Satu kata yang "berpindah" pembicara di tengah kalimat hampir pasti salah label, jadi dikembalikan.
+  for (let i = turns.length - 2; i > 0; i--) {
+    const [before, turn, after] = [turns[i - 1], turns[i], turns[i + 1]];
+    if (!after || before.speaker !== after.speaker || !/^\p{Ll}[\p{L}\p{N}-]*$/u.test(turn.text) || /[.?!]$/.test(before.text)) continue;
+    before.text += ` ${turn.text} ${after.text}`;
+    turns.splice(i, 2);
+  }
+  // Nomor mengikuti urutan bicara, agar pembuka acara selalu Speaker 1.
+  const order = [...new Set(turns.map((t) => t.speaker))];
+  return turns.map((t) => `Speaker ${order.indexOf(t.speaker) + 1}: ${t.text}`).join('\n\n');
 }
 
 export async function transcribe(audioPath: string): Promise<string> {
@@ -21,8 +34,8 @@ export async function transcribe(audioPath: string): Promise<string> {
     model: 'nova-3',
     language: 'id',
     smart_format: 'true',
-    diarize: 'true',
-    utterances: 'true',
+    // Pemisah suara terbaru. diarize=true memakai versi lama yang sering menggabungkan suara mirip.
+    diarize_model: 'latest',
   });
   const res = await fetch(`https://api.deepgram.com/v1/listen?${params}`, {
     method: 'POST',
@@ -31,8 +44,8 @@ export async function transcribe(audioPath: string): Promise<string> {
     signal: AbortSignal.timeout(15 * 60_000),
   });
   if (!res.ok) throw new Error(`Deepgram ${res.status}: ${(await res.text()).slice(0, 500)}`);
-  const data = (await res.json()) as { results?: { utterances?: Utterance[] } };
-  const transcript = formatUtterances((data.results?.utterances ?? []).filter((u) => u.transcript.trim()));
-  if (!transcript) throw new UserError('Tidak ada suara percakapan yang terdengar di rekaman ini.');
+  const data = (await res.json()) as { results?: { channels?: { alternatives?: { words?: Word[] }[] }[] } };
+  const transcript = formatWords(data.results?.channels?.[0]?.alternatives?.[0]?.words ?? []);
+  if (!transcript) throw new UserError('No speech could be heard in this recording.');
   return transcript;
 }

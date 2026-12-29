@@ -9,15 +9,18 @@ import { test, type TestContext } from 'node:test';
 import { explain } from './ai.ts';
 import { createApp } from './app.ts';
 import { BusyError, UserError } from './errors.ts';
-import { normalize, type NoteContent } from './summarize.ts';
-import { formatUtterances } from './transcribe.ts';
+import { maskWords } from './clean.ts';
+import { createSummarize, normalize, type NoteContent } from './summarize.ts';
+import { formatWords } from './transcribe.ts';
 
-const note: NoteContent = { title: 'T', summary: 'S', sections: [], tasks: [] };
+const note: NoteContent = { title: 'T', summary: 'S', sections: [], tasks: [], speakers: [] };
+const usage = { input: 10, output: 5 };
+const recap = { content: note, usage, transcript: 'T' };
 const auth = { Authorization: 'Bearer rahasia' };
 const ai = { 'X-AI-Provider': 'gemini', 'X-AI-Model': 'model-a', 'X-AI-Key': 'kunci' };
 
 async function start(t: TestContext, over: Partial<Parameters<typeof createApp>[0]> = {}) {
-  const server = createApp({ token: 'rahasia', checkAi: async () => {}, transcribe: async (p) => `isi:${await readFile(p, 'utf8')}`, summarize: async () => note, combine: async () => note, ...over });
+  const server = createApp({ token: 'rahasia', checkAi: async () => usage, transcribe: async (p) => `isi:${await readFile(p, 'utf8')}`, summarize: async (_ai, _type, _language, transcript) => ({ ...recap, transcript }), combine: async () => recap, ...over });
   server.listen(0);
   await once(server, 'listening');
   t.after(() => server.close());
@@ -47,7 +50,7 @@ test('memproses rekaman lalu menghapus audionya', async (t) => {
   let path = '';
   const { put, settled } = await start(t, { transcribe: async (p) => ((path = p), readFile(p, 'utf8')) });
   assert.equal((await put('suara')).status, 202);
-  assert.deepEqual(await settled(), { status: 'done', content: note, transcript: 'suara' });
+  assert.deepEqual(await settled(), { status: 'done', content: note, transcript: 'suara', usage });
   for (let i = 0; i < 1000 && existsSync(path); i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(existsSync(path), false);
 });
@@ -72,7 +75,7 @@ test('kegagalan bisa dicoba lagi, dan detail internal tidak bocor', async (t) =>
     },
   });
   await put();
-  assert.equal((await settled()).error, 'Server gagal memproses rekaman. Silakan coba lagi.');
+  assert.equal((await settled()).error, 'The server could not process this recording. Please try again.');
   await put();
   assert.equal((await settled()).error, 'Tidak ada suara');
   await put();
@@ -90,7 +93,7 @@ test('memvalidasi kiriman', async (t) => {
 
 test('membuat recap keseluruhan dari beberapa sesi', async (t) => {
   let names: string[] = [];
-  const { base, id, settled } = await start(t, { combine: async (_ai, _type, sessions) => ((names = sessions.map((s) => s.name)), note) });
+  const { base, id, settled } = await start(t, { combine: async (_ai, _type, _lang, sessions) => ((names = sessions.map((s) => s.name)), recap) });
   const put = (body: string) =>
     fetch(`${base}/v1/recaps/${id}?type=meeting`, { method: 'PUT', headers: { ...auth, ...ai, 'Content-Type': 'application/json' }, body });
   assert.equal((await put('{')).status, 400);
@@ -98,37 +101,45 @@ test('membuat recap keseluruhan dari beberapa sesi', async (t) => {
   assert.equal((await put('x'.repeat(2 * 1024 * 1024 + 1))).status, 400);
   const session = (name: string) => ({ name, recordedAt: 1, content: note });
   assert.equal((await put(JSON.stringify({ sessions: [session('Pembukaan'), session('Divisi Acara')] }))).status, 202);
-  assert.deepEqual(await settled(), { status: 'done', content: note, transcript: '' });
+  assert.deepEqual(await settled(), { status: 'done', content: note, transcript: '', usage });
   assert.deepEqual(names, ['Pembukaan', 'Divisi Acara']);
 });
 
-test('nama sesi ikut dikirim ke perangkum', async (t) => {
+test('nama sesi dan bahasa ikut dikirim ke perangkum', async (t) => {
   let got: string | undefined;
-  const { put, settled } = await start(t, { summarize: async (_ai, _type, _transcript, _at, topic) => ((got = topic), note) });
-  await put('a', 'type=meeting&recordedAt=1&topic=Divisi%20Acara');
+  const { put, settled } = await start(t, { summarize: async (_ai, _type, language, _transcript, _at, topic) => ((got = `${language}:${topic}`), recap) });
+  await put('a', 'type=meeting&recordedAt=1&topic=Divisi%20Acara&language=id');
   await settled();
-  assert.equal(got, 'Divisi Acara');
+  assert.equal(got, 'id:Divisi Acara');
 });
 
 test('menggabungkan ucapan pembicara yang sama', () => {
   assert.equal(
-    formatUtterances([{ speaker: 0, transcript: 'Halo.' }, { speaker: 0, transcript: 'Mulai.' }, { speaker: 1, transcript: 'Siap.' }]),
-    'Pembicara 1: Halo. Mulai.\n\nPembicara 2: Siap.',
+    formatWords([
+      { word: 'halo', punctuated_word: 'Halo.', speaker: 2 }, { word: 'mulai', punctuated_word: 'Mulai.', speaker: 2 },
+      { word: 'siap', punctuated_word: 'Siap.', speaker: 0 }, { word: 'baik', speaker: 2 },
+    ]),
+    'Speaker 1: Halo. Mulai.\n\nSpeaker 2: Siap.\n\nSpeaker 1: baik',
   );
 });
 
+test('satu kata yang salah label di tengah kalimat dikembalikan', () => {
+  const words = (...all: [string, number][]) => all.map(([word, speaker]) => ({ word, speaker }));
+  assert.equal(formatWords(words(['Silakan', 0], ['rencananya', 1], ['dulu.', 0], ['Ya.', 1], ['Baik.', 0])), 'Speaker 1: Silakan rencananya dulu.\n\nSpeaker 2: Ya.\n\nSpeaker 1: Baik.');
+});
+
 test('bagian catatan selalu lengkap dan berurutan', () => {
-  const result = normalize('meeting', { ...note, sections: [{ heading: 'Poin penting', items: ['b'] }, { heading: 'Lain', items: ['z'] }, { heading: 'Keputusan', items: ['a'] }] });
+  const result = normalize('meeting', 'en', { ...note, sections: [{ heading: 'Key points', items: ['b'] }, { heading: 'Lain', items: ['z'] }, { heading: 'Decisions', items: ['a'] }] });
   assert.deepEqual(result.sections, [
-    { heading: 'Keputusan', items: ['a'] },
-    { heading: 'Poin penting', items: ['b'] },
-    { heading: 'Belum terjawab', items: [] },
+    { heading: 'Decisions', items: ['a'] },
+    { heading: 'Key points', items: ['b'] },
+    { heading: 'Open questions', items: [] },
   ]);
 });
 
 test('memakai AI dari aplikasi dan menolak bila belum diatur', async (t) => {
   let got: unknown;
-  const { base, id, put, settled } = await start(t, { summarize: async (config) => ((got = config), note) });
+  const { base, id, put, settled } = await start(t, { summarize: async (config) => ((got = config), recap) });
   const url = `${base}/v1/recaps/${id}?type=meeting&recordedAt=1`;
   for (const bad of [{}, { ...ai, 'X-AI-Provider': 'lain' }, { ...ai, 'X-AI-Key': '' }, { ...ai, 'X-AI-Model': 'a b' }]) {
     assert.equal((await fetch(url, { method: 'PUT', headers: { ...auth, ...bad }, body: 'a' })).status, 400);
@@ -145,6 +156,7 @@ test('tes AI meneruskan pesan yang bisa ditindaklanjuti', async (t) => {
     checkAi: async () => {
       const e = errors.shift();
       if (e) throw e;
+      return usage;
     },
   });
   const check = async () => {
@@ -153,17 +165,39 @@ test('tes AI meneruskan pesan yang bisa ditindaklanjuti', async (t) => {
   };
   assert.deepEqual(await check(), [422, 'Key ditolak']);
   assert.deepEqual(await check(), [503, 'Sibuk']);
-  assert.deepEqual(await check(), [422, 'AI tidak memberi hasil yang bisa dipakai. Coba model lain.']);
+  assert.deepEqual(await check(), [422, 'The AI did not return a usable result. Try another model.']);
   assert.deepEqual(await check(), [200, undefined]);
   assert.equal((await fetch(`${base}/v1/ai-check`, { method: 'POST', headers: auth })).status, 400);
 });
 
 test('menjelaskan galat layanan AI', () => {
   const say = (status: number, message = '') => (explain('Gemini', 'm', Object.assign(new Error(message), { status })) as Error).message;
-  assert.match(say(401), /Key Gemini ditolak/);
-  assert.match(say(400, 'API key not valid'), /Key Gemini ditolak/);
-  assert.match(say(400, 'Your credit balance is too low'), /Saldo/);
-  assert.match(say(404), /Model m tidak ditemukan/);
-  assert.match(say(429), /Batas pemakaian/);
-  assert.match(say(503), /sibuk/);
+  assert.match(say(401), /Gemini rejected the API key/);
+  assert.match(say(400, 'API key not valid'), /Gemini rejected the API key/);
+  assert.match(say(400, 'Your credit balance is too low'), /balance/);
+  assert.match(say(404), /no model named m/);
+  assert.match(say(429), /usage limit/);
+  assert.match(say(503), /busy/);
+});
+
+test('kata kasar dan hinaan disamarkan, kata biasa tetap utuh', async () => {
+  assert.equal(maskWords('Dasar GOBLOK! Bangsatnya pergi.'), 'Dasar ***! *** pergi.');
+  const fine = 'Doa bersama umat Islam dan Kristen, analisis perekonomian, Scunthorpe.';
+  assert.equal(maskWords(fine), fine);
+  let sent = '';
+  const summarize = createSummarize(async (_system, input) => {
+    sent = input;
+    return { content: { ...note, summary: 'Ia bilang dasar  Suku X.', hide: ['dasar suku x', ''] }, usage };
+  });
+  const result = await summarize('meeting', 'id', 'Speaker 1: Dasar suku X, tolol. Rapat mulai.', new Date(0));
+  assert.ok(!sent.includes('tolol'));
+  assert.equal(result.transcript, 'Speaker 1: ***, ***. Rapat mulai.');
+  assert.equal(result.content.summary, 'Ia bilang ***.');
+  assert.ok(!('hide' in result.content));
+});
+
+test('membatasi jumlah rekaman per hari', async (t) => {
+  const { base, put } = await start(t, { maxPerDay: 1 });
+  assert.equal((await put()).status, 202);
+  assert.equal((await fetch(`${base}/v1/recaps/${randomUUID()}?type=meeting&recordedAt=1`, { method: 'PUT', headers: { ...auth, ...ai }, body: 'a' })).status, 429);
 });

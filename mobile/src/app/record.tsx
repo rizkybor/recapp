@@ -9,21 +9,23 @@ import {
 import * as Crypto from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
-import { useKeepAwake } from 'expo-keep-awake';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/icon';
 import { T, tick, TypeImage } from '@/components/ui';
 import { getNote, insertNote, insertSession } from '@/lib/db';
 import { formatDate, formatDuration } from '@/lib/format';
+import { setRecording } from '@/lib/lock';
+import { showMoment } from '@/lib/moment';
 import { processNote } from '@/lib/process';
-import { isReady } from '@/lib/settings';
+import { getRecordMode, isReady, type RecordMode, setRecordMode } from '@/lib/settings';
 import { fonts, radius, space, stage } from '@/lib/theme';
-import { isMeeting, type Note, NOTE_TYPES, type NoteType, TYPE_LABEL } from '@/lib/types';
+import { useVoiceStatus, voiceRecorder } from '@/lib/voice-recorder';
+import { isMeeting, type Note, NOTE_TYPES, type NoteType, TYPE_ABOUT, TYPE_LABEL } from '@/lib/types';
 
 // Suara manusia cukup dengan mono 64 kbps: sekitar 29 MB per jam.
 const OPTIONS = {
@@ -34,6 +36,11 @@ const OPTIONS = {
   directory: 'document' as const,
 };
 
+const MODES: { value: RecordMode; icon: IconName; label: string; about: string }[] = [
+  { value: 'manual', icon: 'mic', label: 'Manual', about: 'Records everything until you pause or finish.' },
+  { value: 'auto', icon: 'wave', label: 'Auto', about: 'Records when someone speaks, waits when it is quiet.' },
+];
+
 const BARS = 44;
 
 export default function RecordScreen() {
@@ -43,7 +50,6 @@ export default function RecordScreen() {
 }
 
 function Recorder() {
-  useKeepAwake();
   const insets = useSafeAreaInsets();
   // Diisi saat merekam sesi lanjutan dari sebuah catatan atau rapat.
   const { continues } = useLocalSearchParams<{ continues?: string }>();
@@ -56,7 +62,21 @@ function Recorder() {
     // Misalnya tombol stop pada notifikasi Android, atau layanan audio dimulai ulang.
     if (status.isFinished || status.hasError || status.mediaServicesDidReset) setStoppedBySystem(true);
   });
-  const state = useAudioRecorderState(recorder, 100);
+  // Saat layar mati tidak ada yang melihat, jadi pembaruan tampilan dibuat jarang untuk menghemat baterai.
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => setVisible(next === 'active'));
+    return () => sub.remove();
+  }, []);
+  const manual = useAudioRecorderState(recorder, visible ? 200 : 10_000);
+  const voice = useVoiceStatus();
+  const [mode, setMode] = useState<RecordMode>(() => (voiceRecorder ? getRecordMode() : 'manual'));
+  const auto = mode === 'auto' && voiceRecorder !== null;
+  const autoFile = useRef<File | null>(null);
+  // running: tidak dijeda. capturing: suara sedang benar-benar disimpan.
+  const state = auto
+    ? { running: voice.state === 'standby' || voice.state === 'recording', capturing: voice.state === 'recording', durationMillis: voice.durationMs, metering: voice.level }
+    : { running: manual.isRecording, capturing: manual.isRecording, durationMillis: manual.durationMillis, metering: manual.metering };
   const startedAt = useRef(0);
   const elapsed = useRef(0);
   const [levels, setLevels] = useState<number[]>([]);
@@ -69,33 +89,47 @@ function Recorder() {
       const permission = before.granted ? before : await requestRecordingPermissionsAsync();
       if (!permission.granted) {
         setPhase('idle');
-        Alert.alert('Mikrofon belum diizinkan', 'Izinkan akses mikrofon untuk Recapp di pengaturan HP.', [
-          { text: 'Nanti', style: 'cancel' },
-          { text: 'Buka pengaturan', onPress: () => void Linking.openSettings() },
+        Alert.alert('Microphone access is off', 'Allow Recapp to use the microphone in your phone settings.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Open settings', onPress: () => void Linking.openSettings() },
         ]);
         return;
       }
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, allowsBackgroundRecording: true });
-      await recorder.prepareToRecordAsync();
       setStoppedBySystem(false);
       elapsed.current = 0;
       startedAt.current = Date.now();
-      recorder.record();
+      if (auto) {
+        autoFile.current = new File(Paths.document, `auto-${startedAt.current}.m4a`);
+        await voiceRecorder!.start(autoFile.current.uri);
+      } else {
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+      }
       setPhase('active');
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     } catch {
       setPhase('idle');
-      Alert.alert('Perekaman gagal dimulai', 'Tutup aplikasi lain yang memakai mikrofon, lalu coba lagi.');
+      Alert.alert('Recording could not start', 'Close other apps that use the microphone, then try again.');
     }
   }
 
+  const savedUri = () => (auto ? autoFile.current?.uri : recorder.uri);
+
   async function stop() {
-    if (!stoppedBySystem) await recorder.stop();
+    if (auto) elapsed.current = Math.max(elapsed.current, await voiceRecorder!.stop());
+    else if (!stoppedBySystem) await recorder.stop();
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, allowsBackgroundRecording: false });
-    return recorder.uri;
+    return savedUri();
   }
 
   async function finish() {
+    if (auto && voice.durationMs === 0) {
+      return Alert.alert('No voice heard yet', 'Auto mode has not picked up anyone speaking, so there is nothing to save.', [
+        { text: 'Keep listening', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => void discard() },
+      ]);
+    }
     setPhase('saving');
     try {
       const uri = await stop();
@@ -120,6 +154,7 @@ function Recorder() {
         topic: topic.trim() || null,
         jobId: null,
       };
+      showMoment({ kind: 'saved', title: 'Recording saved', text: `${formatDuration(elapsed.current)} captured. Writing your notes now.` });
       if (!continued) {
         insertNote(note);
         void processNote(id);
@@ -133,26 +168,29 @@ function Recorder() {
       router.push({ pathname: '/note/[id]', params: { id: meetingId } });
     } catch {
       setPhase('active');
-      Alert.alert('Rekaman belum tersimpan', 'Coba tekan Selesai sekali lagi.');
+      Alert.alert('Recording not saved yet', 'Tap Finish again.');
     }
+  }
+
+  async function discard() {
+    const uri = await stop().catch(savedUri);
+    if (uri) {
+      const file = new File(uri);
+      if (file.exists) file.delete();
+    }
+    showMoment({ kind: 'deleted', title: 'Recording discarded' });
+    router.back();
   }
 
   function cancel() {
     if (phase === 'idle') return router.back();
     if (phase !== 'active') return;
-    Alert.alert('Buang rekaman ini?', 'Rekaman akan dihapus dan tidak bisa dikembalikan.', [
-      { text: 'Lanjut merekam', style: 'cancel' },
+    Alert.alert('Discard this recording?', 'It will be deleted and cannot be recovered.', [
+      { text: 'Keep recording', style: 'cancel' },
       {
-        text: 'Buang',
+        text: 'Discard',
         style: 'destructive',
-        onPress: async () => {
-          const uri = await stop().catch(() => recorder.uri);
-          if (uri) {
-            const file = new File(uri);
-            if (file.exists) file.delete();
-          }
-          router.back();
-        },
+        onPress: () => void discard(),
       },
     ]);
   }
@@ -166,32 +204,43 @@ function Recorder() {
   });
 
   const active = phase === 'active' || phase === 'saving';
-  const recording = active && state.isRecording;
+  const halted = auto ? voice.state === 'stopped' : stoppedBySystem;
+  const running = active && state.running;
+  const recording = active && state.capturing;
+
+  useEffect(() => {
+    setRecording(active);
+    return () => setRecording(false);
+  }, [active]);
 
   // Bentuk gelombang: level mikrofon dalam dB, dari -60 (hening) sampai 0 (keras).
   useEffect(() => {
-    if (!recording) return;
+    if (!running) return;
     const level = Math.min(1, Math.max(0, ((state.metering ?? -60) + 60) / 60));
     setLevels((all) => [...all.slice(1 - BARS), level]);
-  }, [recording, state.durationMillis, state.metering]);
+  }, [running, state.durationMillis, state.metering]);
 
-  const status = !active ? 'Siap merekam' : stoppedBySystem ? 'Perekaman dihentikan sistem' : recording ? 'Sedang merekam' : 'Dijeda';
+  const status = !active ? 'Ready to record' : halted ? 'Stopped by the system' : recording ? 'Recording' : running ? 'Standby, waiting for a voice' : 'Paused';
   const hint = !active
-    ? 'Beri tahu peserta bahwa pembicaraan ini direkam.'
-    : stoppedBySystem
-      ? 'Tekan Selesai untuk menyimpan bagian yang sudah terekam.'
-      : 'Perekaman tetap berjalan saat layar terkunci.';
+    ? 'Let everyone know they are being recorded, and place the phone where every voice is clear.'
+    : halted
+      ? 'Tap Finish to save what was recorded.'
+      : !running
+        ? 'Nothing is being recorded. Tap Resume to continue.'
+        : auto
+          ? 'Starts when someone speaks and waits when it is quiet, even while your screen is locked.'
+          : 'Recording continues while your screen is locked.';
 
   return (
     <View style={[s.screen, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 20 }]}>
       <StatusBar style="light" />
-      <Pressable accessibilityRole="button" accessibilityLabel={active ? 'Buang' : 'Batal'} hitSlop={8} onPress={cancel} style={s.close}>
+      <Pressable accessibilityRole="button" accessibilityLabel={active ? 'Discard' : 'Cancel'} hitSlop={8} onPress={cancel} style={s.close}>
         <Icon name={active ? 'trash' : 'close'} color={stage.text} size={20} />
       </Pressable>
 
       {continued ? (
         <View style={s.continued}>
-          <T v="small" color={stage.muted}>Sesi berikutnya untuk</T>
+          <T v="small" color={stage.muted}>Next session of</T>
           <T v="heading" color={stage.text} numberOfLines={2}>{continued.title}</T>
         </View>
       ) : (
@@ -217,11 +266,13 @@ function Recorder() {
         </View>
       )}
 
+      {!continued && <T v="small" color={stage.muted} style={s.about}>{`Recap: ${TYPE_ABOUT[type].recap}.`}</T>}
+
       <TextInput
-        accessibilityLabel="Nama sesi"
+        accessibilityLabel="Session name"
         value={topic}
         onChangeText={setTopic}
-        placeholder="Nama sesi, misalnya Divisi Acara"
+        placeholder="Session name, e.g. Marketing"
         placeholderTextColor={stage.muted}
         selectionColor={stage.record}
         keyboardAppearance="dark"
@@ -235,36 +286,66 @@ function Recorder() {
           <View style={[s.dot, { backgroundColor: recording ? stage.record : stage.muted }]} />
           <T v="label" color={stage.text}>{status}</T>
         </View>
-        <T maxFontSizeMultiplier={1.2} style={s.time} color={stage.text} accessibilityLabel={`Durasi ${formatDuration(elapsed.current)}`}>
+        <T maxFontSizeMultiplier={1.2} style={s.time} color={stage.text} accessibilityLabel={`Duration ${formatDuration(elapsed.current)}`}>
           {formatDuration(elapsed.current)}
         </T>
-        <View style={s.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {Array.from({ length: BARS }, (_, i) => {
-            const level = levels[levels.length - BARS + i] ?? 0;
-            return <View key={i} style={[s.bar, { height: 4 + level * 84, backgroundColor: level > 0 ? (recording ? stage.record : stage.muted) : stage.raised }]} />;
-          })}
-        </View>
+        {!active && voiceRecorder ? (
+          <View style={s.modes} accessibilityRole="radiogroup">
+            {MODES.map((m) => {
+              const on = m.value === mode;
+              return (
+                <Pressable
+                  key={m.value}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${m.label}. ${m.about}`}
+                  accessibilityState={{ checked: on, disabled: phase !== 'idle' }}
+                  disabled={phase !== 'idle'}
+                  onPress={() => {
+                    tick();
+                    setMode(m.value);
+                    setRecordMode(m.value);
+                  }}
+                  style={[s.mode, on && s.modeOn]}>
+                  <View style={s.modeHead}>
+                    <Icon name={m.icon} color={stage.text} size={18} />
+                    <T v="label" color={stage.text} style={{ flex: 1 }}>{m.label}</T>
+                    {on && <Icon name="check" color={stage.text} size={16} />}
+                  </View>
+                  <T v="small" color={stage.muted}>{m.about}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
+          <View style={s.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {Array.from({ length: BARS }, (_, i) => {
+              const level = levels[levels.length - BARS + i] ?? 0;
+              return <View key={i} style={[s.bar, { height: 4 + level * 84, backgroundColor: level > 0 ? (recording ? stage.record : stage.muted) : stage.raised }]} />;
+            })}
+          </View>
+        )}
         <T v="small" color={stage.muted} style={{ textAlign: 'center' }}>{hint}</T>
       </View>
 
       <View style={s.controls}>
         {!active ? (
-          <Control icon="mic" label="Mulai merekam" primary busy={phase === 'starting'} onPress={start} />
+          <Control icon="mic" label="Start recording" primary busy={phase === 'starting'} onPress={start} />
         ) : (
           <>
-            {!stoppedBySystem && (
+            {!halted && (
               <Control
-                icon={recording ? 'pause' : 'mic'}
-                label={recording ? 'Jeda' : 'Lanjutkan'}
+                icon={running ? 'pause' : 'mic'}
+                label={running ? 'Pause' : 'Resume'}
                 disabled={phase === 'saving'}
                 onPress={() => {
                   tick();
-                  if (recording) recorder.pause();
+                  if (auto) void (running ? voiceRecorder!.pause() : voiceRecorder!.resume()).catch(() => Alert.alert('Recording could not resume', 'Close other apps that use the microphone, then try again.'));
+                  else if (running) recorder.pause();
                   else recorder.record();
                 }}
               />
             )}
-            <Control icon="check" label="Selesai" primary busy={phase === 'saving'} onPress={finish} />
+            <Control icon="check" label="Finish" primary busy={phase === 'saving'} onPress={finish} />
           </>
         )}
       </View>
@@ -303,6 +384,7 @@ const s = StyleSheet.create({
   types: { flexDirection: 'row', gap: 10, marginTop: space.lg },
   typeOption: { flex: 1, minHeight: 88, borderRadius: radius.lg, backgroundColor: stage.raised, alignItems: 'center', justifyContent: 'center', gap: 6 },
   typeOn: { backgroundColor: '#FFFFFF' },
+  about: { marginTop: space.sm, textAlign: 'center' },
   continued: { marginTop: space.lg, gap: 2 },
   topic: { marginTop: space.md, minHeight: 48, borderRadius: radius.md, backgroundColor: stage.raised, paddingHorizontal: 14, fontSize: 16, fontFamily: fonts.medium, color: stage.text },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
@@ -310,6 +392,10 @@ const s = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   time: { fontSize: 64, lineHeight: 76, letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
   wave: { height: 96, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modes: { flexDirection: 'row', gap: 10, alignSelf: 'stretch' },
+  mode: { flex: 1, gap: 6, borderRadius: radius.lg, borderWidth: 1.5, borderColor: stage.raised, padding: 14 },
+  modeOn: { borderColor: stage.text, backgroundColor: stage.raised },
+  modeHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   bar: { width: 4, borderRadius: 2 },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 44 },
   control: { alignItems: 'center', gap: 10, minWidth: 96 },

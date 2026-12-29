@@ -26,15 +26,16 @@ export default function Edit() {
 
   function cancel() {
     if (JSON.stringify([topic, title, summary, sections, tasks]) === initial) return router.back();
-    Alert.alert('Buang perubahan?', undefined, [
-      { text: 'Lanjut mengedit', style: 'cancel' },
-      { text: 'Buang', style: 'destructive', onPress: () => router.back() },
+    Alert.alert('Discard changes?', undefined, [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => router.back() },
     ]);
   }
 
   function save() {
-    if (!title.trim()) return Alert.alert('Judul belum diisi');
+    if (!title.trim()) return Alert.alert('Title is empty');
     saveEdit(id, {
+      ...original,
       title: title.trim(),
       summary: summary.trim(),
       sections: sections.map((x) => ({ heading: x.heading, items: x.text.split('\n').map((l) => l.trim()).filter(Boolean) })),
@@ -53,19 +54,19 @@ export default function Edit() {
       <Stack.Screen
         options={{
           headerBackVisible: false,
-          headerLeft: () => <TextButton label="Batal" onPress={cancel} />,
-          headerRight: () => <TextButton label="Simpan" strong onPress={save} />,
+          headerLeft: () => <TextButton label="Cancel" onPress={cancel} />,
+          headerRight: () => <TextButton label="Save" strong onPress={save} />,
         }}
       />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 48 }}>
-        {isSession && <Field label="Nama sesi" value={topic} onChangeText={setTopic} maxLength={80} placeholder="Misalnya Divisi Acara" />}
-        <Field label="Judul" value={title} onChangeText={setTitle} />
-        <Field label="Ringkasan" value={summary} onChangeText={setSummary} multiline scrollEnabled={false} />
+        {isSession && <Field label="Session name" value={topic} onChangeText={setTopic} maxLength={80} placeholder="e.g. Marketing" />}
+        <Field label="Title" value={title} onChangeText={setTitle} />
+        <Field label="Summary" value={summary} onChangeText={setSummary} multiline scrollEnabled={false} />
         {sections.map((x, i) => (
           <Field
             key={x.heading}
             label={x.heading}
-            hint="Satu poin per baris"
+            hint="One point per line"
             value={x.text}
             onChangeText={(text) => setSections((all) => all.map((y, j) => (j === i ? { ...y, text } : y)))}
             multiline
@@ -73,19 +74,19 @@ export default function Edit() {
           />
         ))}
         {tasks.map((t, i) => (
-          <Card key={t.key} title={`Tugas ${i + 1}`}>
-            <Field label="Yang dikerjakan" value={t.task} onChangeText={(task) => setTask(t.key, { task })} />
-            <Field label="Penanggung jawab" value={t.owner} onChangeText={(owner) => setTask(t.key, { owner })} />
-            <Field label="Tenggat" value={t.due} onChangeText={(due) => setTask(t.key, { due })} />
+          <Card key={t.key} title={`Task ${i + 1}`}>
+            <Field label="What needs doing" value={t.task} onChangeText={(task) => setTask(t.key, { task })} />
+            <Field label="Owner" value={t.owner} onChangeText={(owner) => setTask(t.key, { owner })} />
+            <Field label="Due" value={t.due} onChangeText={(due) => setTask(t.key, { due })} />
             <View style={{ alignItems: 'flex-start' }}>
-              <TextButton label="Hapus tugas" onPress={() => setTasks((all) => all.filter((x) => x.key !== t.key))} color={c.record} />
+              <TextButton label="Delete task" onPress={() => setTasks((all) => all.filter((x) => x.key !== t.key))} color={c.record} />
             </View>
           </Card>
         ))}
         <Button
           kind="secondary"
           icon="plus"
-          label="Tambah tugas"
+          label="Add task"
           onPress={() => setTasks((all) => [...all, { key: Math.max(-1, ...all.map((t) => t.key)) + 1, task: '', owner: '', due: '', done: false }])}
         />
       </ScrollView>

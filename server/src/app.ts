@@ -9,20 +9,22 @@ import { pipeline } from 'node:stream/promises';
 
 import { type AiConfig, PROVIDERS } from './ai.ts';
 import { BusyError, UserError } from './errors.ts';
-import { NOTE_TYPES, type NoteContent, type NoteType, overviewSchema, type Sessions } from './summarize.ts';
+import { NOTE_TYPES, type Language, LANGUAGES, type NoteContent, type NoteType, overviewSchema, type Recap, type Sessions, type Usage } from './summarize.ts';
 
 type Job =
   | { status: 'processing' }
   | { status: 'failed'; error: string }
-  | { status: 'done'; content: NoteContent; transcript: string };
+  | { status: 'done'; content: NoteContent; transcript: string; usage: Usage };
 
 type Options = {
   token: string;
   transcribe: (audioPath: string) => Promise<string>;
-  summarize: (ai: AiConfig, type: NoteType, transcript: string, recordedAt: Date, topic?: string) => Promise<NoteContent>;
+  summarize: (ai: AiConfig, type: NoteType, language: Language, transcript: string, recordedAt: Date, topic?: string) => Promise<Recap & { transcript: string }>;
   /** Recap keseluruhan dari catatan beberapa sesi. */
-  combine: (ai: AiConfig, type: NoteType, sessions: Sessions) => Promise<NoteContent>;
-  checkAi: (ai: AiConfig) => Promise<void>;
+  combine: (ai: AiConfig, type: NoteType, language: Language, sessions: Sessions) => Promise<Recap>;
+  checkAi: (ai: AiConfig) => Promise<Usage>;
+  /** Batas rekaman per hari, agar kode akses yang bocor tidak bisa menghabiskan saldo Deepgram. */
+  maxPerDay?: number;
   maxBytes?: number;
   /** Berapa lama hasil disimpan di memori untuk diambil aplikasi. */
   keepMs?: number;
@@ -31,6 +33,8 @@ type Options = {
 const MAX_OVERVIEW_BYTES = 2 * 1024 * 1024;
 
 class TooLarge extends Error {}
+/** Ringkas, karena galat dari layanan AI bisa memuat potongan isi rapat. */
+const brief = (e: unknown) => (e instanceof UserError ? e.message : e instanceof SyntaxError || !(e instanceof Error) ? 'jawaban tidak terbaca' : `${e.name}: ${e.message.slice(0, 200)}`);
 const hash = (s: string) => createHash('sha256').update(s).digest();
 
 /** Pilihan AI dari header, atau pesan bila belum lengkap. */
@@ -39,13 +43,15 @@ function aiConfig(req: IncomingMessage): AiConfig | string {
   const provider = PROVIDERS.find((p) => p === header('x-ai-provider'));
   const model = header('x-ai-model');
   const key = header('x-ai-key');
-  if (!provider || !model || !key) return 'AI belum diatur. Isi layanan, key, dan model AI di Pengaturan.';
-  if (!/^[\w.:/-]{1,100}$/.test(model)) return 'Nama model AI tidak valid. Periksa Pengaturan.';
+  if (!provider || !model || !key) return 'AI is not set up. Choose a provider, key and model in Settings.';
+  if (!/^[\w.:/-]{1,100}$/.test(model)) return 'Invalid model name. Check it in Settings.';
   return { provider, model, key };
 }
 
-export function createApp({ token, transcribe, summarize, combine, checkAi, maxBytes = 300 * 1024 * 1024, keepMs = 24 * 3600_000 }: Options) {
+export function createApp({ token, transcribe, summarize, combine, checkAi, maxPerDay = 200, maxBytes = 300 * 1024 * 1024, keepMs = 24 * 3600_000 }: Options) {
   const jobs = new Map<string, Job>();
+  let day = '';
+  let today = 0;
   const expected = hash(`Bearer ${token}`);
 
   function finish(id: string, job: Job) {
@@ -55,12 +61,12 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxB
     }, keepMs).unref();
   }
 
-  async function run(id: string, work: () => Promise<{ content: NoteContent; transcript: string }>) {
+  async function run(id: string, work: () => Promise<Recap & { transcript: string }>) {
     try {
       finish(id, { status: 'done', ...(await work()) });
     } catch (e) {
-      console.error(`Recap ${id} gagal:`, e);
-      finish(id, { status: 'failed', error: e instanceof UserError ? e.message : 'Server gagal memproses rekaman. Silakan coba lagi.' });
+      console.error(`Recap ${id} gagal:`, brief(e));
+      finish(id, { status: 'failed', error: e instanceof UserError ? e.message : 'The server could not process this recording. Please try again.' });
     }
   }
 
@@ -95,7 +101,7 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxB
     const send = (status: number, body: object) => {
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     };
-    if (!timingSafeEqual(hash(req.headers.authorization ?? ''), expected)) return send(401, { error: 'Kode akses salah.' });
+    if (!timingSafeEqual(hash(req.headers.authorization ?? ''), expected)) return send(401, { error: 'Wrong access code.' });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/v1/status') return send(200, { ok: true });
@@ -105,25 +111,25 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxB
       const ai = aiConfig(req);
       if (typeof ai === 'string') return send(400, { error: ai });
       try {
-        await checkAi(ai);
-        return send(200, { ok: true });
+        return send(200, { ok: true, usage: await checkAi(ai) });
       } catch (e) {
-        if (!(e instanceof UserError)) console.error('Tes AI gagal:', e);
-        return send(e instanceof BusyError ? 503 : 422, { error: e instanceof UserError ? e.message : 'AI tidak memberi hasil yang bisa dipakai. Coba model lain.' });
+        if (!(e instanceof UserError)) console.error('Tes AI gagal:', brief(e));
+        return send(e instanceof BusyError ? 503 : 422, { error: e instanceof UserError ? e.message : 'The AI did not return a usable result. Try another model.' });
       }
     }
 
     const id = /^\/v1\/recaps\/([0-9a-f-]{36})$/i.exec(url.pathname)?.[1];
-    if (!id) return send(404, { error: 'Tidak ditemukan.' });
+    if (!id) return send(404, { error: 'Not found.' });
     const job = jobs.get(id);
-    if (req.method === 'GET') return job ? send(200, job) : send(404, { error: 'Rekaman belum dikenal.' });
-    if (req.method !== 'PUT') return send(405, { error: 'Metode tidak didukung.' });
+    if (req.method === 'GET') return job ? send(200, job) : send(404, { error: 'Unknown recording.' });
+    if (req.method !== 'PUT') return send(405, { error: 'Method not supported.' });
 
     const type = NOTE_TYPES.find((t) => t === url.searchParams.get('type'));
     const recordedAt = new Date(Number(url.searchParams.get('recordedAt') ?? NaN));
+    const language = LANGUAGES.find((l) => l === url.searchParams.get('language')) ?? 'en';
     const topic = url.searchParams.get('topic')?.trim().slice(0, 200);
     const isOverview = req.headers['content-type'] === 'application/json';
-    if (!type || (!isOverview && Number.isNaN(recordedAt.getTime()))) return send(400, { error: 'Jenis atau waktu rekaman tidak valid.' });
+    if (!type || (!isOverview && Number.isNaN(recordedAt.getTime()))) return send(400, { error: 'Invalid note type or recording time.' });
     // Kiriman ulang untuk pekerjaan yang masih berjalan atau selesai tidak diproses dua kali.
     if (job && job.status !== 'failed') {
       req.resume();
@@ -138,28 +144,35 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxB
 
     if (isOverview) {
       const sessions = await receiveSessions(req);
-      if (!sessions) return send(400, { error: 'Data sesi tidak valid.' });
+      if (!sessions) return send(400, { error: 'Invalid session data.' });
       jobs.set(id, { status: 'processing' });
-      void run(id, async () => ({ content: await combine(ai, type, sessions), transcript: '' }));
+      void run(id, async () => ({ ...(await combine(ai, type, language, sessions)), transcript: '' }));
       return send(202, { status: 'processing' });
     }
 
+    const date = new Date().toISOString().slice(0, 10);
+    if (date !== day) [day, today] = [date, 0];
+    if (++today > maxPerDay) {
+      req.resume();
+      return send(429, { error: 'The daily recording limit has been reached. Your recording is safe on this phone; try again tomorrow.' });
+    }
     jobs.set(id, { status: 'processing' });
     const dir = await mkdtemp(join(tmpdir(), 'recapp-'));
     const audioPath = join(dir, 'audio.m4a');
     try {
-      if ((await receive(req, audioPath)) === 0) throw new UserError('Rekaman kosong.');
+      if ((await receive(req, audioPath)) === 0) throw new UserError('The recording is empty.');
     } catch (e) {
       jobs.delete(id);
       await rm(dir, { recursive: true, force: true });
-      if (e instanceof TooLarge) return send(413, { error: 'Rekaman terlalu besar.' });
+      if (e instanceof TooLarge) return send(413, { error: 'The recording is too large.' });
       if (e instanceof UserError) return send(400, { error: e.message });
       throw e;
     }
     void run(id, async () => {
       try {
         const transcript = await transcribe(audioPath);
-        return { content: await summarize(ai, type, transcript, recordedAt, topic), transcript };
+        // Transkrip yang disimpan adalah versi yang sudah disaring.
+        return await summarize(ai, type, language, transcript, recordedAt, topic);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -169,8 +182,8 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxB
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e) => {
-      console.error(e);
-      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"Terjadi kesalahan di server."}');
+      console.error(brief(e));
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"Something went wrong on the server."}');
     });
   });
   server.requestTimeout = 30 * 60_000; // unggahan panjang lewat jaringan seluler

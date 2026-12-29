@@ -1,18 +1,19 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, SectionList, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Chips, IconButton, Notice, T, TypeTile } from '@/components/ui';
+import { Mark } from '@/components/mark';
 import { listNotes, useLive } from '@/lib/db';
-import { formatDuration, formatTime, groupByDay, noteToText } from '@/lib/format';
+import { count, formatDuration, formatTime, groupByDay, noteToText } from '@/lib/format';
 import { openRecorder } from '@/lib/recorder';
-import { isReady } from '@/lib/settings';
+import { isGuideSeen, isReady } from '@/lib/settings';
 import { fonts, makeStyles, radius, space, useColors } from '@/lib/theme';
 import { isMeeting, type Note, NOTE_TYPES, type NoteType, TYPE_LABEL } from '@/lib/types';
 
-const filters = [{ value: 'semua' as const, label: 'Semua' }, ...NOTE_TYPES.map((value) => ({ value, label: TYPE_LABEL[value] }))];
+const filters = [{ value: 'semua' as const, label: 'All' }, ...NOTE_TYPES.map((value) => ({ value, label: TYPE_LABEL[value] }))];
 
 export default function Home() {
   const insets = useSafeAreaInsets();
@@ -24,6 +25,10 @@ export default function Home() {
   const notes = all.filter((n) => !n.parentId);
   const sessionsOf = (id: string) => all.filter((n) => n.parentId === id);
   const ready = useLive(isReady);
+  // Panduan dibuka di balik layar pembuka saat aplikasi pertama kali dipakai.
+  useEffect(() => {
+    if (!isGuideSeen()) router.push('/guide');
+  }, []);
   const q = query.trim().toLowerCase();
   const shown = notes.filter(
     (n) => (filter === 'semua' || n.type === filter) && (!q || [n, ...sessionsOf(n.id)].some((x) => `${noteToText(x)}\n${x.transcript ?? ''}`.toLowerCase().includes(q))),
@@ -32,9 +37,9 @@ export default function Home() {
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <View style={s.brand}>
-        <Image source={require('../../assets/logo.png')} style={s.logo} accessibilityIgnoresInvertColors />
+        <Mark size={40} />
         <T v="title" accessibilityRole="header" style={{ flex: 1 }}>Recapp</T>
-        <IconButton name="settings" label="Pengaturan" color={c.text} onPress={() => router.push('/settings')} />
+        <IconButton name="settings" label="Settings" color={c.text} onPress={() => router.push('/settings')} />
       </View>
 
       {notes.length > 0 && (
@@ -42,10 +47,10 @@ export default function Home() {
           <View style={s.search}>
             <Icon name="search" color={c.muted} size={18} />
             <TextInput
-              accessibilityLabel="Cari catatan"
+              accessibilityLabel="Search notes"
               value={query}
               onChangeText={setQuery}
-              placeholder="Cari catatan"
+              placeholder="Search notes"
               placeholderTextColor={c.muted}
               selectionColor={c.primary}
               clearButtonMode="while-editing"
@@ -67,20 +72,20 @@ export default function Home() {
         contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 120 }]}
         ListHeaderComponent={
           !ready ? (
-            <Notice action={{ label: 'Buka Pengaturan', onPress: () => router.push('/settings') }}>Recapp belum siap merekam. Isi kode akses, key AI, dan modelnya dulu.</Notice>
+            <Notice action={{ label: 'Open Settings', onPress: () => router.push('/settings') }}>Recording is locked. Add your AI key and model first.</Notice>
           ) : undefined
         }
         ListEmptyComponent={
           notes.length > 0 ? (
             <View style={s.empty}>
-              <T v="title" style={s.centered}>Tidak ada yang cocok</T>
-              <T tone="muted" style={s.centered}>Coba kata lain atau pilih Semua.</T>
+              <T v="title" style={s.centered}>No matches</T>
+              <T tone="muted" style={s.centered}>Try another word or choose All.</T>
             </View>
           ) : (
             <View style={s.empty}>
               <View style={s.trio}>{NOTE_TYPES.map((t) => <TypeTile key={t} type={t} size={76} />)}</View>
-              <T v="title" style={s.centered}>Belum ada catatan</T>
-              <T tone="muted" style={s.centered}>Rekam meeting, briefing, atau evaluasi. Poin penting dan tugasnya akan tersusun di sini.</T>
+              <T v="title" style={s.centered}>No notes yet</T>
+              <T tone="muted" style={s.centered}>Record a meeting, briefing or evaluation. Its key points and tasks will appear here.</T>
             </View>
           )
         }
@@ -89,12 +94,12 @@ export default function Home() {
       <View pointerEvents="box-none" style={[s.dock, { paddingBottom: insets.bottom + 16 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Rekam baru"
-          accessibilityHint={ready ? undefined : 'Terkunci sampai Pengaturan lengkap'}
+          accessibilityLabel="New recording"
+          accessibilityHint={ready ? undefined : 'Locked until setup is complete'}
           onPress={() => openRecorder()}
           style={({ pressed }) => [s.record, !ready && { backgroundColor: c.muted }, pressed && { transform: [{ scale: 0.97 }] }]}>
           <Icon name={ready ? 'mic' : 'lock'} color={ready ? c.onRecord : c.bg} size={20} />
-          <T v="heading" color={ready ? c.onRecord : c.bg}>Rekam baru</T>
+          <T v="heading" color={ready ? c.onRecord : c.bg}>New recording</T>
         </Pressable>
       </View>
     </View>
@@ -107,7 +112,7 @@ function NoteRow({ note, sessions }: { note: Note; sessions: Note[] }) {
   const meeting = isMeeting(note);
   const duration = meeting ? sessions.reduce((sum, x) => sum + x.durationMs, 0) : note.durationMs;
   const open = note.content?.tasks.filter((t) => !t.done).length ?? 0;
-  const meta = [formatTime(note.createdAt), meeting && `${sessions.length} sesi`, formatDuration(duration), open > 0 && `${open} tugas`, note.isDemo && note.status === 'ready' && 'Contoh'];
+  const meta = [formatTime(note.createdAt), meeting && count(sessions.length, 'session'), formatDuration(duration), open > 0 && count(open, 'task'), note.isDemo && note.status === 'ready' && 'Sample'];
   return (
     <Pressable
       accessibilityRole="button"
@@ -118,18 +123,18 @@ function NoteRow({ note, sessions }: { note: Note; sessions: Note[] }) {
         <T v="heading" numberOfLines={2}>{note.title}</T>
         {note.status !== 'processing' && note.status !== 'error' && note.content && <T v="small" tone="muted" numberOfLines={2}>{note.content.summary}</T>}
         {note.status === 'draft' && (
-          <T v="small" tone="primary">{note.content ? 'Recap keseluruhan perlu diperbarui' : 'Recap keseluruhan belum dibuat'}</T>
+          <T v="small" tone="primary">{note.content ? 'Overall recap needs an update' : 'Overall recap not created yet'}</T>
         )}
         {note.status === 'processing' && (
           <View style={s.state}>
             <ActivityIndicator size="small" color={c.primary} />
-            <T v="small" tone="primary">{meeting ? 'Sedang menyusun recap…' : 'Sedang membuat catatan…'}</T>
+            <T v="small" tone="primary">{meeting ? 'Writing the overall recap…' : 'Writing your notes…'}</T>
           </View>
         )}
         {note.status === 'error' && (
           <View style={s.state}>
             <Icon name="alert" color={c.record} size={14} />
-            <T v="small" tone="record">Gagal. Buka untuk mencoba lagi.</T>
+            <T v="small" tone="record">Failed. Open to try again.</T>
           </View>
         )}
         <T v="small" style={{ marginTop: 3 }}>{meta.filter(Boolean).join('  ·  ')}</T>
@@ -139,8 +144,7 @@ function NoteRow({ note, sessions }: { note: Note; sessions: Note[] }) {
 }
 
 const useStyles = makeStyles((c) => ({
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: space.lg, paddingRight: space.sm, paddingVertical: space.sm },
-  logo: { width: 38, height: 38, borderRadius: 9 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: space.md, paddingRight: space.sm, paddingVertical: space.sm },
   tools: { gap: space.md, paddingTop: space.xs, paddingBottom: space.sm },
   search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line },
   searchInput: { flex: 1, minHeight: 46, fontSize: 16, fontFamily: fonts.regular, color: c.text },

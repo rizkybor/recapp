@@ -1,5 +1,9 @@
 # Recapp
 
+Dibuat oleh Jendela Cakra Digital.
+
+*Every voice, clearly recapped.*
+
 Aplikasi iPhone dan Android untuk merekam meeting, briefing, atau evaluasi, lalu mengubahnya menjadi catatan penting: ringkasan, poin per jenis rapat, dan daftar tugas.
 
 - `mobile/`: aplikasi (Expo SDK 58, React Native, TypeScript)
@@ -10,6 +14,7 @@ Aplikasi iPhone dan Android untuk merekam meeting, briefing, atau evaluasi, lalu
 ```sh
 cd mobile
 npm install
+cp .env.example .env    # isi alamat dan kode akses server
 npm run ios        # butuh Xcode dan CocoaPods
 npm run android    # butuh Android Studio
 ```
@@ -22,12 +27,31 @@ Jika CocoaPods gagal dengan `Encoding::CompatibilityError`, jalankan `export LAN
 
 Perekam terkunci sampai semua isian di Pengaturan lengkap dan lolos tes:
 
-- **AI perangkum**: Gemini, Claude, atau GPT, beserta key dan modelnya. Key disimpan di Keychain (iPhone) atau Keystore (Android), dikirim ke server lewat HTTPS saat memproses, dan tidak disimpan di server.
-- **Server Recapp**: alamat server dan kode akses, yaitu `RECAPP_TOKEN` di `.env` server.
+- **AI for recaps**: Gemini, Claude, atau GPT, beserta key dan modelnya. Key disimpan di Keychain (iPhone) atau Keystore (Android), dikirim ke server lewat HTTPS saat memproses, dan tidak disimpan di server.
+- **Notes language**: bahasa isi catatan, English atau Indonesia.
+
+Alamat server dan kode aksesnya ditanam saat build dari `mobile/.env` (lihat `mobile/.env.example`). Setelah mengubahnya, aplikasi harus dibuat ulang. Kode itu bisa dibaca dari berkas aplikasinya, jadi sebelum aplikasi dibagikan ke umum, ganti dengan login per pengguna.
+
+- **App lock**: Face ID, sidik jari, atau kode sandi untuk membuka catatan. Layar rekam tidak pernah dikunci.
+
+## Merekam
+
+- **Manual** merekam semuanya sampai dijeda atau diakhiri.
+- **Auto** (iPhone) menunggu, merekam saat ada orang berbicara, lalu menunggu lagi setelah 3 detik hening. Pengenalan suaranya berjalan di HP lewat SoundAnalysis; kodenya di `mobile/modules/voice-recorder`. Suara 2,5 detik sebelum ucapan terdeteksi ikut disimpan. Bila pengenalnya gagal, semuanya direkam.
+
+Keduanya tetap berjalan saat layar terkunci.
+
+## Pembicara
+
+Deepgram memisahkan suara menjadi Speaker 1, Speaker 2, dan seterusnya, lalu AI merangkum apa yang disampaikan masing-masing. Ketuk pembicara di catatan untuk memberi nama; seluruh catatan ikut berubah. Nomor hanya berlaku di dalam satu sesi. Suara yang sangat mirip atau berbicara bersamaan bisa tertukar.
+
+## Bahasa yang tidak pantas
+
+Kata kasar disamarkan memakai daftar di `server/src/clean.ts`. Hinaan terhadap suku, agama, ras, atau golongan dinilai AI dari konteksnya, karena kata yang sama bisa wajar. Audio aslinya di HP tidak diubah.
 
 ## Rapat bertahap
 
-Tekan **Rekam sesi berikutnya** pada sebuah catatan untuk menambah sesi, misalnya per divisi. Setiap sesi punya catatannya sendiri. **Buat recap keseluruhan** menggabungkan semua sesi menjadi satu ringkasan dan satu daftar tugas; bila sesi berubah, aplikasi menawarkan untuk memperbaruinya.
+Tekan **Record next session** pada sebuah catatan untuk menambah sesi, misalnya per divisi. Setiap sesi punya catatannya sendiri. **Create overall recap** menggabungkan semua sesi menjadi satu ringkasan dan satu daftar tugas; bila sesi berubah, aplikasi menawarkan untuk memperbaruinya.
 
 ## Menjalankan server di komputer sendiri
 
@@ -40,9 +64,9 @@ cp .env.example .env    # isi RECAPP_TOKEN dan DEEPGRAM_API_KEY
 npm start
 ```
 
-HP dan komputer harus satu Wi-Fi, lalu isi alamat server seperti `http://192.168.1.10:8787`. Di luar jaringan sendiri, pakai HTTPS. Android versi rilis selalu menolak `http://`.
+Isi `mobile/.env` dengan `http://localhost:8787` untuk simulator, atau alamat seperti `http://192.168.1.10:8787` untuk HP di Wi-Fi yang sama dengan `npm run ios`. Aplikasi versi rilis hanya menerima HTTPS, kecuali `localhost`.
 
-Server menghapus audio setelah diproses dan menyimpan hasilnya di memori paling lama 24 jam. Kebijakan penyimpanan data di Deepgram dan layanan AI berlaku terpisah. Contohnya, isi yang dikirim lewat paket gratis Gemini dipakai Google untuk meningkatkan produknya, dan Claude Opus 5.6 mensyaratkan retensi data 30 hari.
+Server menghapus audio setelah diproses dan menyimpan hasilnya di memori paling lama 24 jam. Jumlah rekaman dibatasi 200 per hari agar kode akses yang bocor tidak menghabiskan saldo Deepgram. Kebijakan penyimpanan data di Deepgram dan layanan AI berlaku terpisah. Contohnya, isi yang dikirim lewat paket gratis Gemini dipakai Google untuk meningkatkan produknya, dan Claude Opus 5.6 mensyaratkan retensi data 30 hari.
 
 ## Memasang di VPS
 

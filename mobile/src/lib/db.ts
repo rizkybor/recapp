@@ -21,6 +21,7 @@ db.execSync(`
     transcript TEXT
   );
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS usage (month TEXT NOT NULL, provider TEXT NOT NULL, tokens INTEGER NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY (month, provider));
 `);
 
 if (db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version < 1) {
@@ -92,7 +93,7 @@ export function insertSession(session: Note, continuedId: string, newMeetingId: 
   let meetingId = continuedId;
   db.withTransactionSync(() => {
     const continued = getNote(continuedId);
-    if (!continued) throw new Error('Rapat tidak ditemukan');
+    if (!continued) throw new Error('Meeting not found');
     if (!isMeeting(continued)) {
       meetingId = newMeetingId;
       insertRow({
@@ -156,6 +157,14 @@ export function saveContent(id: string, content: NoteContent) {
   changed();
 }
 
+/** Nama pembicara berubah, jadi recap keseluruhan perlu diperbarui juga. */
+export function saveSpeakers(id: string, content: NoteContent, transcript: string) {
+  db.runSync('UPDATE notes SET transcript = ? WHERE id = ?', transcript, id);
+  const parentId = getNote(id)?.parentId;
+  if (parentId) markOutdated(parentId);
+  saveContent(id, content);
+}
+
 /** Hasil edit pengguna; mencentang tugas cukup memakai saveContent. */
 export function saveEdit(id: string, content: NoteContent, topic: string | null) {
   db.runSync('UPDATE notes SET topic = ? WHERE id = ?', topic, id);
@@ -191,6 +200,23 @@ export function setSetting(key: string, value: string) {
   db.runSync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
   changed();
 }
+
+const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+export function addUsage(provider: string, tokens: number) {
+  db.runSync(
+    'INSERT INTO usage (month, provider, tokens, requests) VALUES (?, ?, ?, 1) ON CONFLICT (month, provider) DO UPDATE SET tokens = tokens + excluded.tokens, requests = requests + 1',
+    thisMonth(), provider, tokens,
+  );
+  changed();
+}
+
+/** Pemakaian AI bulan ini yang tercatat oleh Recapp di HP ini. */
+export const getUsage = (provider: string) =>
+  db.getFirstSync<{ tokens: number; requests: number }>('SELECT tokens, requests FROM usage WHERE month = ? AND provider = ?', thisMonth(), provider) ?? { tokens: 0, requests: 0 };
 
 /** Membaca ulang data setiap kali database berubah. */
 export function useLive<T>(read: () => T): T {
