@@ -1,69 +1,131 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, type TextInputProps, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { type ReactNode, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, type TextInputProps, type TextProps, View } from 'react-native';
 
-export const colors = {
-  bg: '#F4F5F2',
-  card: '#FFFFFF',
-  text: '#17211C',
-  muted: '#5C6962',
-  line: '#DDE1DB',
-  accent: '#17614A',
-  accentSoft: '#E0EDE6',
-  danger: '#B3362B',
-  warnBg: '#FFF1D2',
-  warnText: '#6E4B00',
-};
+import { fonts, makeStyles, radius, space, type, typeColors, useColors } from '@/lib/theme';
+import { type NoteType, TYPE_LABEL } from '@/lib/types';
 
-export function Button({ label, onPress, kind = 'primary', busy, disabled }: {
+import { Icon, type IconName } from './icon';
+
+export const tick = () => void Haptics.selectionAsync().catch(() => {});
+
+export function T({ v = 'body', tone = 'text', color, style, ...props }: TextProps & {
+  v?: keyof typeof type;
+  tone?: 'text' | 'muted' | 'primary' | 'record';
+  color?: string;
+}) {
+  const c = useColors();
+  return <Text {...props} style={[type[v], { color: color ?? c[tone] }, style]} />;
+}
+
+export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
   label: string;
+  icon?: IconName;
   onPress: () => void;
   kind?: 'primary' | 'secondary' | 'danger';
   busy?: boolean;
   disabled?: boolean;
 }) {
-  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? colors.danger : colors.accent;
+  const c = useColors();
+  const s = useStyles();
+  const look = {
+    primary: { bg: c.primary, fg: c.onPrimary },
+    secondary: { bg: c.primarySoft, fg: c.primary },
+    danger: { bg: c.recordSoft, fg: c.record },
+  }[kind];
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [
-        s.button,
-        { backgroundColor: kind === 'primary' ? colors.accent : colors.card, borderColor: kind === 'primary' ? colors.accent : colors.line },
-        (pressed || disabled) && { opacity: 0.6 },
-      ]}>
-      {busy ? <ActivityIndicator color={fg} /> : <Text style={[s.buttonText, { color: fg }]}>{label}</Text>}
+      style={({ pressed }) => [s.button, { backgroundColor: look.bg }, (pressed || disabled) && s.dim]}>
+      {busy ? <ActivityIndicator color={look.fg} /> : (
+        <>
+          {icon && <Icon name={icon} color={look.fg} size={18} />}
+          <Text style={[type.label, s.center, { color: look.fg }]}>{label}</Text>
+        </>
+      )}
     </Pressable>
   );
 }
 
-/** Tombol teks untuk header dan aksi kecil. */
-export function Link({ label, onPress, color = colors.accent }: { label: string; onPress: () => void; color?: string }) {
+export function IconButton({ name, label, onPress, color }: { name: IconName; label: string; onPress: () => void; color?: string }) {
+  const c = useColors();
+  const s = useStyles();
   return (
-    <Pressable accessibilityRole="button" hitSlop={12} onPress={onPress} style={({ pressed }) => [s.link, pressed && { opacity: 0.5 }]}>
-      <Text style={[s.linkText, { color }]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={onPress} style={({ pressed }) => [s.iconButton, pressed && s.dim]}>
+      <Icon name={name} color={color ?? c.primary} size={22} />
     </Pressable>
   );
 }
 
-export function Segmented<T extends string>({ options, value, onChange }: {
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
+export function TextButton({ label, onPress, color, strong }: { label: string; onPress: () => void; color?: string; strong?: boolean }) {
+  const c = useColors();
+  const s = useStyles();
+  return (
+    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress} style={({ pressed }) => [s.textButton, pressed && s.dim]}>
+      <Text style={[type.label, { color: color ?? c.primary }, strong && { fontFamily: fonts.bold }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Pilihan tunggal yang bisa digeser, misalnya filter jenis catatan. */
+export function Chips<V extends string>({ options, value, onChange, inset = true }: {
+  options: { value: V; label: string }[];
+  value: V;
+  onChange: (v: V) => void;
+  /** Jarak tepi layar; matikan di dalam kartu. */
+  inset?: boolean;
 }) {
+  const c = useColors();
+  const s = useStyles();
   return (
-    <View style={s.segmented} accessibilityRole="radiogroup">
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={[s.chips, !inset && { paddingHorizontal: 0 }]}>
       {options.map((o) => {
-        const selected = o.value === value;
+        const on = o.value === value;
         return (
           <Pressable
             key={o.value}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            onPress={() => onChange(o.value)}
-            style={[s.segment, selected && { backgroundColor: colors.accent }]}>
-            <Text style={[s.segmentText, selected && { color: '#fff' }]}>{o.label}</Text>
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            hitSlop={4}
+            onPress={() => {
+              tick();
+              onChange(o.value);
+            }}
+            style={[s.chip, on && { backgroundColor: c.primary, borderColor: c.primary }]}>
+            <Text style={[type.small, { fontFamily: fonts.semibold, color: on ? c.onPrimary : c.text }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+export function Tabs<V extends string>({ options, value, onChange }: {
+  options: { value: V; label: string }[];
+  value: V;
+  onChange: (v: V) => void;
+}) {
+  const c = useColors();
+  const s = useStyles();
+  return (
+    <View style={s.tabs} accessibilityRole="tablist">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => {
+              tick();
+              onChange(o.value);
+            }}
+            style={[s.tab, on && { borderBottomColor: c.primary }]}>
+            <Text numberOfLines={1} style={[type.label, { color: on ? c.primary : c.muted }]}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -71,45 +133,96 @@ export function Segmented<T extends string>({ options, value, onChange }: {
   );
 }
 
+const TYPE_IMAGE = {
+  meeting: require('../../assets/types/meeting.png'),
+  briefing: require('../../assets/types/briefing.png'),
+  evaluasi: require('../../assets/types/evaluasi.png'),
+};
+
+/** Ikon 3D jenis catatan, untuk ukuran 30 px ke atas. Di bawah itu pakai Icon. */
+export function TypeImage({ type: t, size }: { type: NoteType; size: number }) {
+  return <Image source={TYPE_IMAGE[t]} style={{ width: size, height: size }} accessibilityIgnoresInvertColors accessible={false} />;
+}
+
+export function TypeTile({ type: t, size = 52 }: { type: NoteType; size?: number }) {
+  const { bg } = typeColors(useColors(), t);
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+      <TypeImage type={t} size={size * 0.8} />
+    </View>
+  );
+}
+
+export function TypeTag({ type: t }: { type: NoteType }) {
+  const { fg, bg } = typeColors(useColors(), t);
+  const s = useStyles();
+  return (
+    <View style={[s.tag, { backgroundColor: bg }]}>
+      <Icon name={t} color={fg} size={14} />
+      <Text style={[type.small, { fontFamily: fonts.semibold, color: fg }]}>{TYPE_LABEL[t]}</Text>
+    </View>
+  );
+}
+
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
+  const s = useStyles();
   return (
     <View style={s.card}>
-      {title ? <Text accessibilityRole="header" style={s.cardTitle}>{title}</Text> : null}
+      {title ? <T v="heading" accessibilityRole="header">{title}</T> : null}
       {children}
     </View>
   );
 }
 
-export function Notice({ children }: { children: ReactNode }) {
+export function Notice({ icon = 'info', children, action }: { icon?: IconName; children: ReactNode; action?: { label: string; onPress: () => void } }) {
+  const c = useColors();
+  const s = useStyles();
   return (
     <View style={s.notice}>
-      <Text style={s.noticeText}>{children}</Text>
+      <Icon name={icon} color={c.onNotice} size={18} />
+      <View style={{ flex: 1, gap: space.xs, alignItems: 'flex-start' }}>
+        <T v="small" color={c.onNotice}>{children}</T>
+        {action && <TextButton label={action.label} color={c.onNotice} strong onPress={action.onPress} />}
+      </View>
     </View>
   );
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+  const c = useColors();
+  const s = useStyles();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6 }}>
-      <Text style={s.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor="#7B8780" {...props} style={[s.input, props.multiline && s.multiline]} />
+      <T v="label">{label}</T>
+      <TextInput
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        placeholderTextColor={c.muted}
+        selectionColor={c.primary}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        {...props}
+        style={[s.input, props.multiline && s.multiline, focused && { borderColor: c.primary }]}
+      />
+      {hint ? <T v="small" tone="muted">{hint}</T> : null}
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  button: { minHeight: 50, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12 },
-  buttonText: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
-  link: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
-  linkText: { fontSize: 17, fontWeight: '500' },
-  segmented: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.line, padding: 4 },
-  segment: { flex: 1, minHeight: 42, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  segmentText: { fontSize: 15, fontWeight: '600', color: colors.text },
-  card: { backgroundColor: colors.card, borderRadius: 14, padding: 16, gap: 10 },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-  notice: { backgroundColor: colors.warnBg, borderRadius: 12, padding: 14 },
-  noticeText: { color: colors.warnText, fontSize: 15, lineHeight: 21 },
-  label: { fontSize: 15, fontWeight: '600', color: colors.text },
-  input: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, fontSize: 16, color: colors.text },
-  multiline: { minHeight: 96, textAlignVertical: 'top' },
-});
+const useStyles = makeStyles((c) => ({
+  center: { textAlign: 'center', flexShrink: 1 },
+  dim: { opacity: 0.55 },
+  button: { minHeight: 52, borderRadius: radius.md, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12 },
+  iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  textButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.xs },
+  chips: { gap: space.sm, paddingHorizontal: space.lg },
+  chip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line },
+  tab: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -1 },
+  tag: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 },
+  card: { backgroundColor: c.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  notice: { flexDirection: 'row', gap: 10, backgroundColor: c.notice, borderRadius: radius.md, padding: 14 },
+  input: { backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.line, borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: fonts.regular, color: c.text },
+  multiline: { minHeight: 104, textAlignVertical: 'top' },
+}));

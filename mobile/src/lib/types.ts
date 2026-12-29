@@ -17,8 +17,13 @@ export type NoteContent = {
   tasks: Task[];
 };
 
-export type NoteStatus = 'processing' | 'ready' | 'error';
+/** draft hanya untuk rapat: recap keseluruhannya belum dibuat atau belum memuat perubahan terakhir. */
+export type NoteStatus = 'draft' | 'processing' | 'ready' | 'error';
 
+/**
+ * Satu rekaman, atau satu rapat yang berisi beberapa sesi rekaman.
+ * Rapat tidak punya audio; sesinya adalah catatan dengan parentId yang menunjuk ke rapat itu.
+ */
 export type Note = {
   id: string;
   type: NoteType;
@@ -32,4 +37,12 @@ export type Note = {
   isDemo: boolean;
   content: NoteContent | null;
   transcript: string | null;
+  parentId: string | null;
+  /** Nama sesi dari pengguna, misalnya "Divisi Acara". */
+  topic: string | null;
+  /** Pekerjaan recap keseluruhan yang terakhir diminta ke server. */
+  jobId: string | null;
 };
+
+export const isMeeting = (n: Pick<Note, 'audioPath'>) => n.audioPath === '';
+export const sessionName = (n: Note) => n.topic || n.title;

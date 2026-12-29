@@ -1,8 +1,8 @@
 import { UploadType } from 'expo-file-system';
 
 import { audioFile } from './db';
-import { getServerUrl, getToken } from './settings';
-import type { Note, NoteContent } from './types';
+import { getSetup } from './settings';
+import { type Note, type NoteContent, sessionName } from './types';
 
 export type RemoteJob =
   | { status: 'processing' }
@@ -12,10 +12,13 @@ export type RemoteJob =
 /** Kesalahan yang tidak akan hilang dengan mencoba ulang otomatis. */
 export class ServerError extends Error {}
 
+/** Pengaturan sudah benar, tetapi layanan AI sedang sibuk. */
+export class BusyError extends ServerError {}
+
 async function connection() {
-  const url = getServerUrl();
-  if (!url) throw new ServerError('Alamat server belum diisi di Pengaturan.');
-  return { url, headers: { Authorization: `Bearer ${await getToken()}` } };
+  const { url, token, provider, key, model } = await getSetup();
+  if (!token || !key) throw new ServerError('Pengaturan belum lengkap. Isi kode akses dan key AI di Pengaturan.');
+  return { url, headers: { Authorization: `Bearer ${token}`, 'X-AI-Provider': provider, 'X-AI-Model': model, 'X-AI-Key': key } };
 }
 
 function messageFor(status: number, body: string) {
@@ -29,26 +32,34 @@ function messageFor(status: number, body: string) {
   return `Server menjawab dengan kode ${status}.`;
 }
 
-async function get(path: string) {
+async function request(path: string, init: { method?: string; body?: string } = {}, timeoutMs = 15_000) {
   const { url, headers } = await connection();
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 15_000);
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
   try {
-    const res = await fetch(url + path, { headers, signal: abort.signal });
+    const res = await fetch(url + path, {
+      ...init,
+      headers: init.body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      signal: abort.signal,
+    });
     return { status: res.status, body: await res.text() };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function checkServer() {
-  const res = await get('/v1/status');
-  if (res.status !== 200) throw new ServerError(messageFor(res.status, res.body));
+/** Memastikan server, kode akses, key, dan model bisa dipakai. */
+export async function checkSetup() {
+  const server = await request('/v1/status');
+  if (server.status !== 200) throw new ServerError(messageFor(server.status, server.body));
+  const ai = await request('/v1/ai-check', { method: 'POST' }, 58_000);
+  if (ai.status === 503) throw new BusyError(messageFor(ai.status, ai.body));
+  if (ai.status !== 200) throw new ServerError(messageFor(ai.status, ai.body));
 }
 
 /** null berarti server belum mengenal rekaman ini. */
 export async function fetchJob(id: string): Promise<RemoteJob | null> {
-  const res = await get(`/v1/recaps/${id}`);
+  const res = await request(`/v1/recaps/${id}`);
   if (res.status === 404) return null;
   if (res.status >= 500) throw new Error(messageFor(res.status, res.body));
   if (res.status !== 200) throw new ServerError(messageFor(res.status, res.body));
@@ -59,11 +70,19 @@ export async function uploadRecording(note: Note) {
   const { url, headers } = await connection();
   const file = audioFile(note);
   if (!file.exists) throw new ServerError('File rekaman tidak ditemukan di HP ini.');
-  const res = await file.upload(`${url}/v1/recaps/${note.id}?type=${note.type}&recordedAt=${note.createdAt}`, {
+  const res = await file.upload(`${url}/v1/recaps/${note.id}?type=${note.type}&recordedAt=${note.createdAt}&topic=${encodeURIComponent(note.topic ?? '')}`, {
     httpMethod: 'PUT',
     uploadType: UploadType.BINARY_CONTENT,
     headers: { ...headers, 'Content-Type': 'audio/mp4' },
     sessionType: 'background',
   });
+  if (res.status !== 202) throw new ServerError(messageFor(res.status, res.body));
+}
+
+export async function requestOverview(jobId: string, meeting: Note, sessions: Note[]) {
+  const body = JSON.stringify({
+    sessions: sessions.map((s) => ({ name: sessionName(s).slice(0, 200), recordedAt: s.createdAt, content: s.content })),
+  });
+  const res = await request(`/v1/recaps/${jobId}?type=${meeting.type}`, { method: 'PUT', body });
   if (res.status !== 202) throw new ServerError(messageFor(res.status, res.body));
 }

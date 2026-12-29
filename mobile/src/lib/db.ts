@@ -2,7 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 
-import type { Note, NoteContent } from './types';
+import { isMeeting, type Note, type NoteContent } from './types';
 
 const db = SQLite.openDatabaseSync('recapp.db');
 db.execSync(`
@@ -23,6 +23,17 @@ db.execSync(`
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
 `);
 
+if (db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version < 1) {
+  db.withTransactionSync(() => {
+    db.execSync(`
+      ALTER TABLE notes ADD COLUMN parent_id TEXT;
+      ALTER TABLE notes ADD COLUMN topic TEXT;
+      ALTER TABLE notes ADD COLUMN job_id TEXT;
+      PRAGMA user_version = 1;
+    `);
+  });
+}
+
 type Row = {
   id: string;
   type: Note['type'];
@@ -35,6 +46,9 @@ type Row = {
   is_demo: number;
   content: string | null;
   transcript: string | null;
+  parent_id: string | null;
+  topic: string | null;
+  job_id: string | null;
 };
 
 const toNote = (r: Row): Note => ({
@@ -49,6 +63,9 @@ const toNote = (r: Row): Note => ({
   isDemo: r.is_demo === 1,
   content: r.content ? (JSON.parse(r.content) as NoteContent) : null,
   transcript: r.transcript,
+  parentId: r.parent_id,
+  topic: r.topic,
+  jobId: r.job_id,
 });
 
 const listeners = new Set<() => void>();
@@ -63,13 +80,60 @@ export function getNote(id: string): Note | null {
   return row ? toNote(row) : null;
 }
 
-export function insertNote(n: Note) {
+export function listSessions(parentId: string): Note[] {
+  return db.getAllSync<Row>('SELECT * FROM notes WHERE parent_id = ? ORDER BY created_at', parentId).map(toNote);
+}
+
+/** Recap keseluruhan perlu dibuat ulang karena isi sesinya berubah. */
+const markOutdated = (id: string) => db.runSync("UPDATE notes SET status = 'draft', error = NULL WHERE id = ?", id);
+
+/** Menyimpan sesi lanjutan. Catatan tunggal diubah menjadi rapat dengan catatan itu sebagai sesi pertama. */
+export function insertSession(session: Note, continuedId: string, newMeetingId: string): string {
+  let meetingId = continuedId;
+  db.withTransactionSync(() => {
+    const continued = getNote(continuedId);
+    if (!continued) throw new Error('Rapat tidak ditemukan');
+    if (!isMeeting(continued)) {
+      meetingId = newMeetingId;
+      insertRow({
+        ...continued, id: newMeetingId, durationMs: 0, audioPath: '', status: 'draft', error: null,
+        isDemo: false, content: null, transcript: null, topic: null, jobId: null,
+      });
+      db.runSync('UPDATE notes SET parent_id = ? WHERE id = ?', newMeetingId, continuedId);
+    }
+    insertRow({ ...session, parentId: meetingId });
+    markOutdated(meetingId);
+  });
+  changed();
+  return meetingId;
+}
+
+export function startOverview(id: string, jobId: string) {
+  db.runSync("UPDATE notes SET status = 'processing', error = NULL, job_id = ? WHERE id = ?", jobId, id);
+  changed();
+}
+
+/** Bila sesi berubah selama recap dibuat, statusnya tetap draft agar pengguna tahu perlu diperbarui. */
+export function saveOverview(id: string, content: NoteContent, isDemo: boolean) {
   db.runSync(
-    'INSERT INTO notes (id, type, title, created_at, duration_ms, audio_path, status, error, is_demo, content, transcript) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    n.id, n.type, n.title, n.createdAt, n.durationMs, n.audioPath, n.status, n.error,
-    n.isDemo ? 1 : 0, n.content ? JSON.stringify(n.content) : null, n.transcript,
+    "UPDATE notes SET status = CASE WHEN status = 'processing' THEN 'ready' ELSE status END, title = ?, content = ?, is_demo = ? WHERE id = ?",
+    content.title, JSON.stringify(content), isDemo ? 1 : 0, id,
   );
   changed();
+}
+
+export function insertNote(n: Note) {
+  insertRow(n);
+  changed();
+}
+
+function insertRow(n: Note) {
+  db.runSync(
+    'INSERT INTO notes (id, type, title, created_at, duration_ms, audio_path, status, error, is_demo, content, transcript, parent_id, topic, job_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    n.id, n.type, n.title, n.createdAt, n.durationMs, n.audioPath, n.status, n.error,
+    n.isDemo ? 1 : 0, n.content ? JSON.stringify(n.content) : null, n.transcript,
+    n.parentId, n.topic, n.jobId,
+  );
 }
 
 export function setStatus(id: string, status: Note['status'], error: string | null = null) {
@@ -82,6 +146,8 @@ export function saveResult(id: string, content: NoteContent, transcript: string,
     "UPDATE notes SET status = 'ready', error = NULL, title = ?, content = ?, transcript = ?, is_demo = ? WHERE id = ?",
     content.title, JSON.stringify(content), transcript, isDemo ? 1 : 0, id,
   );
+  const parentId = getNote(id)?.parentId;
+  if (parentId) markOutdated(parentId);
   changed();
 }
 
@@ -90,12 +156,30 @@ export function saveContent(id: string, content: NoteContent) {
   changed();
 }
 
+/** Hasil edit pengguna; mencentang tugas cukup memakai saveContent. */
+export function saveEdit(id: string, content: NoteContent, topic: string | null) {
+  db.runSync('UPDATE notes SET topic = ? WHERE id = ?', topic, id);
+  const parentId = getNote(id)?.parentId;
+  if (parentId) markOutdated(parentId);
+  saveContent(id, content);
+}
+
 export const audioFile = (note: Pick<Note, 'audioPath'>) => new File(Paths.document, note.audioPath);
 
 export function deleteNote(note: Note) {
-  db.runSync('DELETE FROM notes WHERE id = ?', note.id);
-  const file = audioFile(note);
-  if (file.exists) file.delete();
+  const removed = [note, ...listSessions(note.id)];
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM notes WHERE id = ? OR parent_id = ?', note.id, note.id);
+    if (note.parentId) {
+      if (listSessions(note.parentId).length > 0) markOutdated(note.parentId);
+      else db.runSync('DELETE FROM notes WHERE id = ?', note.parentId);
+    }
+  });
+  for (const n of removed) {
+    if (isMeeting(n)) continue;
+    const file = audioFile(n);
+    if (file.exists) file.delete();
+  }
   changed();
 }
 
