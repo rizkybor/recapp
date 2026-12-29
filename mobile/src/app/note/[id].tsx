@@ -48,7 +48,7 @@ function NoteView({ note }: { note: Note }) {
   return (
     <View style={{ flex: 1 }}>
       <Header note={note} deleteText="The note and its recording will be deleted from this phone." />
-      <ScrollView contentContainerStyle={[s.page, { paddingBottom: (ready ? 0 : insets.bottom) + space.xl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page, { paddingBottom: (ready ? 0 : insets.bottom) + space.xl }]}>
         <View style={{ gap: 10 }}>
           <TypeTag type={note.type} />
           <T v="display" accessibilityRole="header">{note.title}</T>
@@ -139,7 +139,7 @@ function MeetingView({ meeting }: { meeting: Note }) {
   return (
     <View style={{ flex: 1 }}>
       <Header note={meeting} deleteText={`All sessions (${sessions.length}) and their recordings will be deleted from this phone.`} />
-      <ScrollView contentContainerStyle={[s.page, { paddingBottom: (content ? 0 : insets.bottom) + space.xl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page, { paddingBottom: (content ? 0 : insets.bottom) + space.xl }]}>
         <View style={{ gap: 10 }}>
           <TypeTag type={meeting.type} />
           <T v="display" accessibilityRole="header">{meeting.title}</T>

@@ -12,7 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -62,13 +62,7 @@ function Recorder() {
     // Misalnya tombol stop pada notifikasi Android, atau layanan audio dimulai ulang.
     if (status.isFinished || status.hasError || status.mediaServicesDidReset) setStoppedBySystem(true);
   });
-  // Saat layar mati tidak ada yang melihat, jadi pembaruan tampilan dibuat jarang untuk menghemat baterai.
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => setVisible(next === 'active'));
-    return () => sub.remove();
-  }, []);
-  const manual = useAudioRecorderState(recorder, visible ? 200 : 10_000);
+  const manual = useAudioRecorderState(recorder, 200);
   const voice = useVoiceStatus();
   const [mode, setMode] = useState<RecordMode>(() => (voiceRecorder ? getRecordMode() : 'manual'));
   const auto = mode === 'auto' && voiceRecorder !== null;
@@ -118,7 +112,11 @@ function Recorder() {
 
   async function stop() {
     if (auto) elapsed.current = Math.max(elapsed.current, await voiceRecorder!.stop());
-    else if (!stoppedBySystem) await recorder.stop();
+    else if (!stoppedBySystem) {
+      // Angka di layar membeku selama aplikasi di latar belakang, jadi lamanya dibaca langsung dari perekam.
+      elapsed.current = Math.max(elapsed.current, recorder.getStatus().durationMillis);
+      await recorder.stop();
+    }
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, allowsBackgroundRecording: false });
     return savedUri();
   }
