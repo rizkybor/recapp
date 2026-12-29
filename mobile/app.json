@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Recapp",
+    "slug": "recapp",
+    "scheme": "recapp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rizkybor.recapp",
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "id",
+        "NSLocalNetworkUsageDescription": "Recapp menghubungi server Recapp di jaringan Anda untuk membuat catatan."
+      }
+    },
+    "android": {
+      "package": "com.rizkybor.recapp",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Recapp memakai mikrofon untuk merekam rapat, briefing, atau evaluasi Anda.",
+          "enableBackgroundRecording": true
+        }
+      ]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}
