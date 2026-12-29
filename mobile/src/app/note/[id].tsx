@@ -121,10 +121,14 @@ function MeetingView({ meeting }: { meeting: Note }) {
   ];
 
   function create() {
-    if (!content) return void createOverview(meeting.id);
+    const start = () => {
+      setTab('recap');
+      void createOverview(meeting.id);
+    };
+    if (!content) return start();
     Alert.alert('Perbarui recap keseluruhan?', 'Recap disusun ulang dari semua sesi. Hasil edit pada recap keseluruhan akan diganti.', [
       { text: 'Batal', style: 'cancel' },
-      { text: 'Perbarui', onPress: () => void createOverview(meeting.id) },
+      { text: 'Perbarui', onPress: start },
     ]);
   }
 
