@@ -19,6 +19,7 @@ const FEATURES: [IconName, string][] = [
   ['check', 'Tasks with owners and due dates'],
   ['search', 'Search across every note and transcript'],
   ['share', 'Copy any section, share, or export an A4 PDF'],
+  ['restore', 'Back up every note and recording to one file'],
 ];
 
 export default function About() {

@@ -85,7 +85,7 @@ export async function exportPdf(note: Note, sessions: Note[] = []) {
   const name = (note.content?.title ?? 'Recap').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 80) || 'Recap';
   const file = new File(Paths.cache, `${name}.pdf`);
   if (file.exists) file.delete();
-  new File(uri).move(file);
+  await new File(uri).move(file);
   try {
     await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: name });
   } finally {

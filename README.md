@@ -8,7 +8,7 @@
 
 Perekam pintar untuk meeting, briefing, dan evaluasi. Recapp membedakan setiap pembicara, lalu mengubah percakapan menjadi keputusan, tugas, dan recap yang siap ditindaklanjuti.
 
-iPhone · Android (belum diuji) · Versi 1.2.0 · Dibuat oleh Jendela Cakra Digital
+iPhone · Android (belum diuji) · Versi 1.3.0 · Dibuat oleh Jendela Cakra Digital
 
 </div>
 
@@ -49,6 +49,7 @@ Rapat panjang bisa direkam bertahap, misalnya pembukaan dulu, lalu tiap divisi. 
 - Pilih sendiri Gemini, Claude, atau GPT, beserta key dan modelnya.
 - Pemakaian token per bulan, dengan batas pengingat sendiri.
 - Kunci aplikasi dengan Face ID, sidik jari, atau kode sandi.
+- Cadangkan semua catatan dan rekaman ke satu berkas, lalu pulihkan kapan saja.
 - Catatan dan rekaman disimpan di HP. Server menghapus audio setelah diproses.
 
 ## Tangkapan layar
@@ -110,6 +111,12 @@ Alamat server dan kode aksesnya ditanam saat build dari `mobile/.env` (lihat `mo
 - **Auto** (iPhone) menunggu, merekam saat ada orang berbicara, lalu menunggu lagi setelah 3 detik hening. Pengenalan suaranya berjalan di HP lewat SoundAnalysis; kodenya di `mobile/modules/voice-recorder`. Suara 2,5 detik sebelum ucapan terdeteksi ikut disimpan. Bila pengenalnya gagal, semuanya direkam.
 
 Keduanya tetap berjalan saat layar terkunci.
+
+## Cadangan
+
+Di Pengaturan, **Back up** membuat satu berkas `.recapp` berisi semua catatan dan rekaman, lalu membuka pilihan tempat menyimpannya, misalnya iCloud Drive atau Google Drive. **Restore from a backup** memeriksa berkas itu dulu, lalu hanya menambahkan catatan yang belum ada. Catatan yang sudah ada di HP tidak pernah ditimpa.
+
+Berkasnya tidak dikunci kata sandi, jadi simpan di tempat pribadi. Key AI dan pengaturan tidak ikut dicadangkan. Formatnya ada di `mobile/src/lib/backup-format.ts`.
 
 ## Pembicara
 

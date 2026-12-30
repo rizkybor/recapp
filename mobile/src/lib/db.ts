@@ -2,6 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 
+import type { RestorePlan } from './backup-format';
 import { isMeeting, type Note, type NoteContent } from './types';
 
 const db = SQLite.openDatabaseSync('recapp.db');
@@ -135,6 +136,16 @@ function insertRow(n: Note) {
     n.isDemo ? 1 : 0, n.content ? JSON.stringify(n.content) : null, n.transcript,
     n.parentId, n.topic, n.jobId,
   );
+}
+
+/** Semua atau tidak sama sekali: bila satu gagal, tidak ada yang berubah. */
+export function applyRestore({ insert, adopt, outdated }: RestorePlan) {
+  db.withTransactionSync(() => {
+    insert.forEach(insertRow);
+    for (const { id, parentId } of adopt) db.runSync('UPDATE notes SET parent_id = ? WHERE id = ?', parentId, id);
+    outdated.forEach(markOutdated);
+  });
+  changed();
 }
 
 export function setStatus(id: string, status: Note['status'], error: string | null = null) {
