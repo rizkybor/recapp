@@ -55,6 +55,8 @@ export function noteToText(note: Note, sessions: Note[] = []) {
 
 export const formatNumber = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 
+export const formatSize = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export const formatTime = (ms: number) => {

@@ -23,6 +23,7 @@ const ICONS = {
   wave: { ios: 'waveform', android: 'graphic_eq' },
   people: { ios: 'person.2', android: 'group' },
   pdf: { ios: 'arrow.down.doc', android: 'picture_as_pdf' },
+  restore: { ios: 'arrow.counterclockwise', android: 'restore' },
   lock: { ios: 'lock.fill', android: 'lock' },
   book: { ios: 'book.fill', android: 'menu_book' },
   chevron: { ios: 'chevron.right', android: 'chevron_right' },

@@ -5,11 +5,13 @@ import { Alert, Pressable, ScrollView, Switch, View } from 'react-native';
 import { Icon, type IconName } from '@/components/icon';
 import { Button, Card, Chips, Field, T } from '@/components/ui';
 import { BusyError, checkSetup, ServerError } from '@/lib/api';
-import { getUsage, useLive } from '@/lib/db';
+import { BackupError, backupSize, closeBackup, createBackup, getLastBackup, openBackup, type Opened, restoreBackup, setLastBackup } from '@/lib/backup';
+import { getUsage, listNotes, useLive } from '@/lib/db';
 import { authenticate, isLockOn, setLockOn } from '@/lib/lock';
-import { count, formatNumber } from '@/lib/format';
+import { count, formatDate, formatNumber, formatSize } from '@/lib/format';
 import { showMoment } from '@/lib/moment';
 import { AI, AI_PROVIDERS, type AiProvider, getKey, getLanguage, getLimit, getModel, getSetup, isReady, LANGUAGES, recordUsage, saveSetup, setLanguage, setLimit, setReady, type Setup } from '@/lib/settings';
+import { isMeeting } from '@/lib/types';
 import { makeStyles, radius, space, useColors } from '@/lib/theme';
 
 /** Pesan untuk isian yang belum benar, atau null. */
@@ -106,6 +108,8 @@ export default function Settings() {
         <T v="small" tone="muted">Applies to new recaps. Transcripts stay in the language spoken.</T>
       </Card>
 
+      <BackupCard />
+
       <LockCard />
 
       <View style={s.links}>
@@ -114,6 +118,95 @@ export default function Settings() {
         <Link icon="info" label="About Recapp" onPress={() => router.push('/about')} />
       </View>
     </ScrollView>
+  );
+}
+
+/** Bertahan walau layar ini ditutup, agar dua proses tidak pernah berjalan bersamaan. */
+let working = false;
+
+function BackupCard() {
+  const recordings = useLive(() => listNotes().filter((n) => !isMeeting(n)).length);
+  const last = useLive(getLastBackup);
+  const [job, setJob] = useState<{ kind: 'backup' | 'restore'; part: number } | null>(null);
+
+  async function run(kind: 'backup' | 'restore', work: (progress: (part: number) => void) => Promise<void>) {
+    if (working) return Alert.alert('Please wait', 'A backup or restore is still running.');
+    working = true;
+    setJob({ kind, part: 0 });
+    try {
+      await work((part) => setJob({ kind, part }));
+    } catch (e) {
+      Alert.alert(
+        kind === 'backup' ? 'Backup not created' : 'Nothing was restored',
+        e instanceof BackupError ? e.message : 'Something went wrong. Your notes on this phone are unchanged. Please try again.',
+      );
+    } finally {
+      working = false;
+      setJob(null);
+    }
+  }
+
+  const backUp = () =>
+    run('backup', async (progress) => {
+      const startedAt = Date.now();
+      await createBackup(progress);
+      // Sistem tidak memberi tahu apakah berkasnya jadi disimpan, jadi ditanyakan.
+      Alert.alert('Did you save the backup?', 'Keep it outside this phone, for example in iCloud Drive or Google Drive.', [
+        { text: 'Not yet', style: 'cancel' },
+        { text: 'Yes, saved', onPress: () => setLastBackup(startedAt) },
+      ]);
+    });
+
+  const choose = () =>
+    run('restore', async () => {
+      const opened = await openBackup();
+      if (!opened) return;
+      const total = opened.backup.entries.filter((e) => !isMeeting(e.note)).length;
+      if (opened.fresh === 0) {
+        closeBackup(opened.file);
+        return Alert.alert('Nothing to restore', `${total === 1 ? 'The recording' : `All ${count(total, 'recording')}`} in this backup ${total === 1 ? 'is' : 'are'} already on this phone.`);
+      }
+      const skipped = total - opened.fresh;
+      Alert.alert(
+        `Restore ${count(opened.fresh, 'recording')}?`,
+        `Backup from ${formatDate(opened.backup.createdAt)}.${skipped > 0 ? ` ${skipped} already on this phone will not be changed.` : ''}`,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => closeBackup(opened.file) },
+          { text: 'Restore', onPress: () => void restore(opened) },
+        ],
+      );
+    });
+
+  const restore = (opened: Opened) =>
+    run('restore', async (progress) => {
+      try {
+        await restoreBackup(opened, progress);
+      } finally {
+        closeBackup(opened.file);
+      }
+      showMoment({ kind: 'setup', title: 'Notes restored', text: `${count(opened.fresh, 'recording')} added to this phone.` });
+      router.dismissTo('/');
+    });
+
+  // Ukuran tidak dihitung ulang di setiap langkah kemajuan.
+  const size = job ? 0 : backupSize();
+  const status = job
+    ? `${job.kind === 'backup' ? 'Preparing your backup' : 'Restoring'}… ${Math.round(job.part * 100)}%`
+    : last ? `Last saved: ${formatDate(last)}` : 'No backup saved yet';
+  return (
+    <Card title="Backup">
+      <T v="small" tone="muted">Your notes and recordings are only on this phone. A backup puts them all in one file that you can keep in iCloud Drive or Google Drive.</T>
+      <T v="label">{status}</T>
+      <Button
+        icon="share"
+        label={recordings > 0 ? `Back up ${count(recordings, 'recording')} (${formatSize(size)})` : 'Nothing to back up yet'}
+        disabled={recordings === 0 || job?.kind === 'restore'}
+        busy={job?.kind === 'backup'}
+        onPress={() => void backUp()}
+      />
+      <Button kind="secondary" icon="restore" label="Restore from a backup" disabled={job?.kind === 'backup'} busy={job?.kind === 'restore'} onPress={() => void choose()} />
+      <T v="small" tone="muted">The file is not password protected, so only share it with people you trust. Your AI key is not included.</T>
+    </Card>
   );
 }
 
