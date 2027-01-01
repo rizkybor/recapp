@@ -8,7 +8,7 @@
 
 Perekam pintar untuk meeting, briefing, dan evaluasi. Recapp membedakan setiap pembicara, lalu mengubah percakapan menjadi keputusan, tugas, dan recap yang siap ditindaklanjuti.
 
-iPhone · Android (belum diuji) · Versi 1.4.0 · Dibuat oleh Jendela Cakra Digital
+iPhone · Android (belum diuji) · Versi 1.5.0 · Dibuat oleh Jendela Cakra Digital
 
 </div>
 
@@ -38,6 +38,7 @@ Rapat panjang bisa direkam bertahap, misalnya pembukaan dulu, lalu tiap divisi. 
 **Recap**
 - Membedakan suara Speaker 1, 2, dan seterusnya. Beri nama sekali, seluruh catatan ikut berubah.
 - Daftar tugas dengan penanggung jawab dan tenggat yang bisa dicentang.
+- **My tasks**: semua tugas dari semua catatan dalam satu daftar, dengan pengingat pada pagi hari tenggatnya.
 - Recap per sesi dan recap keseluruhan, dalam bahasa Inggris atau Indonesia.
 - Kata kasar disamarkan dari transkrip. AI diminta menyaring hinaan SARA dan menulis recap dengan bahasa yang sopan.
 
@@ -112,6 +113,12 @@ Alamat server ditanam saat build dari `mobile/.env` (lihat `mobile/.env.example`
 - **Auto** (iPhone) menunggu, merekam saat ada orang berbicara, lalu menunggu lagi setelah 3 detik hening. Pengenalan suaranya berjalan di HP lewat SoundAnalysis; kodenya di `mobile/modules/voice-recorder`. Suara 2,5 detik sebelum ucapan terdeteksi ikut disimpan. Bila pengenalnya gagal, semuanya direkam.
 
 Keduanya tetap berjalan saat layar terkunci.
+
+## Tugas dan pengingat
+
+AI mengubah tenggat seperti "Jumat depan" menjadi tanggal, dihitung dari tanggal rekaman. Tenggat yang tidak pasti, misalnya "secepatnya", dibiarkan tanpa tanggal. Ketuk tugasnya untuk menambah atau mengubah tanggal.
+
+Pengingat dijadwalkan di HP sebagai notifikasi lokal, satu per hari, dan disusun ulang setiap kali catatan berubah. Bila App lock aktif, isi tugas tidak ditampilkan di notifikasi.
 
 ## Akun
 

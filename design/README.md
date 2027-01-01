@@ -35,7 +35,7 @@ HP lebih dulu menampilkan titik merah saja. Aplikasi melanjutkannya: titik berde
 
 ## Huruf
 
-Plus Jakarta Sans, dalam empat ketebalan: 400, 500, 600, dan 700. Pakai enam gaya yang tersedia (`display`, `title`, `heading`, `body`, `label`, `small`). Isi catatan selalu `body`, dan tidak ada teks di bawah 13 px. Ukuran huruf mengikuti setelan aksesibilitas HP. Angka yang berjalan memakai digit selebar sama.
+Plus Jakarta Sans, dalam empat ketebalan: 400, 500, 600, dan 700. Pakai tujuh gaya yang tersedia (`display`, `title`, `heading`, `body`, `label`, `small`, `caption`). Isi catatan selalu `body`. `caption` (11 px) hanya untuk keterangan pendek di bawah tombol layar rekam; teks lain minimal 13 px. Ukuran huruf mengikuti setelan aksesibilitas HP. Angka yang berjalan memakai digit selebar sama.
 
 ## Jarak dan bentuk
 

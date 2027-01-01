@@ -8,6 +8,7 @@ import { Chips, IconButton, Notice, T, TypeTile } from '@/components/ui';
 import { Mark } from '@/components/mark';
 import { listNotes, useLive } from '@/lib/db';
 import { count, formatDuration, formatTime, groupByDay, noteToText } from '@/lib/format';
+import { collectTasks, groupTasks } from '@/lib/tasks';
 import { openRecorder } from '@/lib/recorder';
 import { isGuideSeen, isReady } from '@/lib/settings';
 import { fonts, makeStyles, radius, space, useColors } from '@/lib/theme';
@@ -71,9 +72,10 @@ export default function Home() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 120 }]}
         ListHeaderComponent={
-          !ready ? (
-            <Notice action={{ label: 'Open Settings', onPress: () => router.push('/settings') }}>Recording is locked. Add your AI key and model first.</Notice>
-          ) : undefined
+          <View style={{ gap: space.md }}>
+            {!ready && <Notice action={{ label: 'Open Settings', onPress: () => router.push('/settings') }}>Recording is locked. Add your AI key and model first.</Notice>}
+            {!q && filter === 'semua' && <TasksCard notes={all} />}
+          </View>
         }
         ListEmptyComponent={
           notes.length > 0 ? (
@@ -103,6 +105,29 @@ export default function Home() {
         </Pressable>
       </View>
     </View>
+  );
+}
+
+function TasksCard({ notes }: { notes: Note[] }) {
+  const c = useColors();
+  const s = useStyles();
+  const tasks = collectTasks(notes);
+  const open = tasks.filter((t) => !t.task.done).length;
+  if (tasks.length === 0) return null;
+  const groups = groupTasks(tasks, new Date());
+  const size = (key: string) => groups.find((g) => g.key === key)?.data.length ?? 0;
+  const late = size('overdue');
+  const today = size('today');
+  const text = [late > 0 && `${late} overdue`, today > 0 && `${today} due today`, `${open} open`].filter(Boolean).join('  ·  ');
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`My tasks, ${text}`} onPress={() => router.push('/tasks')} style={({ pressed }) => [s.tasks, pressed && { opacity: 0.6 }]}>
+      <View style={s.tasksIcon}><Icon name="evaluasi" color={c.onPrimary} size={18} /></View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="heading">My tasks</T>
+        <T v="small" tone={late > 0 ? 'record' : 'muted'}>{text}</T>
+      </View>
+      <Icon name="chevron" color={c.muted} size={14} />
+    </Pressable>
   );
 }
 
@@ -151,6 +176,8 @@ const useStyles = makeStyles((c) => ({
   list: { paddingHorizontal: space.lg, paddingTop: space.sm, flexGrow: 1 },
   day: { paddingTop: space.lg, paddingBottom: space.sm },
   row: { flexDirection: 'row', gap: 14, backgroundColor: c.surface, borderRadius: radius.lg, padding: 14 },
+  tasks: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: radius.lg, padding: 14 },
+  tasksIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl },
   trio: { flexDirection: 'row', gap: space.md, marginBottom: space.lg },

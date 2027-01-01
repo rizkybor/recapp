@@ -11,6 +11,7 @@ Recapp memakai komponen berikut. Masing-masing tetap memakai lisensinya sendiri,
 | Komponen | Versi | Lisensi |
 | --- | --- | --- |
 | @expo-google-fonts/plus-jakarta-sans | 0.4.2 | MIT AND OFL-1.1 |
+| @react-native-community/datetimepicker | 9.2.1 | MIT |
 | expo | 58.1.5 | MIT |
 | expo-asset | 58.0.21 | MIT |
 | expo-audio | 58.0.12 | MIT |
@@ -23,6 +24,7 @@ Recapp memakai komponen berikut. Masing-masing tetap memakai lisensinya sendiri,
 | expo-haptics | 58.0.8 | MIT |
 | expo-linking | 58.0.18 | MIT |
 | expo-local-authentication | 58.0.3 | MIT |
+| expo-notifications | 58.1.12 | MIT |
 | expo-print | 58.0.9 | MIT |
 | expo-router | 58.1.2 | MIT |
 | expo-secure-store | 58.0.4 | MIT |

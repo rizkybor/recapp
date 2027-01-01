@@ -2,8 +2,10 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 
+import { DatePick } from '@/components/date-pick';
 import { Button, Card, Field, TextButton } from '@/components/ui';
 import { getNote, saveEdit } from '@/lib/db';
+import { formatDay } from '@/lib/format';
 import { useColors } from '@/lib/theme';
 import { isMeeting } from '@/lib/types';
 
@@ -19,8 +21,8 @@ export default function Edit() {
   const [title, setTitle] = useState(original?.title ?? '');
   const [summary, setSummary] = useState(original?.summary ?? '');
   const [sections, setSections] = useState(() => (original?.sections ?? []).map((x) => ({ heading: x.heading, text: x.items.join('\n') })));
-  const [tasks, setTasks] = useState(() =>
-    (original?.tasks ?? []).map((t, key) => ({ key, task: t.task, owner: t.owner ?? '', due: t.due ?? '', done: !!t.done })),
+  const [tasks, setTasks] = useState<{ key: number; task: string; owner: string; due: string; dueDate: string | null; done: boolean }[]>(() =>
+    (original?.tasks ?? []).map((t, key) => ({ key, task: t.task, owner: t.owner ?? '', due: t.due ?? '', dueDate: t.dueDate ?? null, done: !!t.done })),
   );
   const [initial] = useState(() => JSON.stringify([topic, title, summary, sections, tasks]));
 
@@ -41,7 +43,7 @@ export default function Edit() {
       sections: sections.map((x) => ({ heading: x.heading, items: x.text.split('\n').map((l) => l.trim()).filter(Boolean) })),
       tasks: tasks
         .filter((t) => t.task.trim())
-        .map((t) => ({ task: t.task.trim(), owner: orNull(t.owner), due: orNull(t.due), done: t.done })),
+        .map((t) => ({ task: t.task.trim(), owner: orNull(t.owner), due: orNull(t.due), dueDate: t.dueDate, done: t.done })),
     }, orNull(topic));
     router.back();
   }
@@ -77,7 +79,8 @@ export default function Edit() {
           <Card key={t.key} title={`Task ${i + 1}`}>
             <Field label="What needs doing" value={t.task} onChangeText={(task) => setTask(t.key, { task })} />
             <Field label="Owner" value={t.owner} onChangeText={(owner) => setTask(t.key, { owner })} />
-            <Field label="Due" value={t.due} onChangeText={(due) => setTask(t.key, { due })} />
+            <DatePick value={t.dueDate} onChange={(dueDate) => setTask(t.key, { dueDate, due: dueDate ? formatDay(dueDate) : '' })} />
+            <Field label="Due, in words" value={t.due} onChangeText={(due) => setTask(t.key, { due })} />
             <View style={{ alignItems: 'flex-start' }}>
               <TextButton label="Delete task" onPress={() => setTasks((all) => all.filter((x) => x.key !== t.key))} color={c.record} />
             </View>
@@ -87,7 +90,7 @@ export default function Edit() {
           kind="secondary"
           icon="plus"
           label="Add task"
-          onPress={() => setTasks((all) => [...all, { key: Math.max(-1, ...all.map((t) => t.key)) + 1, task: '', owner: '', due: '', done: false }])}
+          onPress={() => setTasks((all) => [...all, { key: Math.max(-1, ...all.map((t) => t.key)) + 1, task: '', owner: '', due: '', dueDate: null, done: false }])}
         />
       </ScrollView>
     </KeyboardAvoidingView>

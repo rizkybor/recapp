@@ -60,7 +60,7 @@ function isContent(x: unknown): x is NoteContent {
   return (
     isObject(x) && isText(x.title) && isText(x.summary) &&
     Array.isArray(x.sections) && x.sections.every((s) => isObject(s) && isText(s.heading) && isTexts(s.items)) &&
-    Array.isArray(x.tasks) && x.tasks.every((t) => isObject(t) && isText(t.task) && isTextOrNull(t.owner) && isTextOrNull(t.due)) &&
+    Array.isArray(x.tasks) && x.tasks.every((t) => isObject(t) && isText(t.task) && isTextOrNull(t.owner) && isTextOrNull(t.due) && (t.dueDate == null || (isText(t.dueDate) && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(t.dueDate)))) &&
     (x.speakers === undefined || (Array.isArray(x.speakers) && x.speakers.every((s) => isObject(s) && isText(s.label) && isTextOrNull(s.name) && isTexts(s.points))))
   );
 }

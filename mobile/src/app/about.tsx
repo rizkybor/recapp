@@ -17,6 +17,7 @@ const FEATURES: [IconName, string][] = [
   ['plus', 'Split a meeting into sessions by topic or division'],
   ['server', 'A recap per session, plus one overall recap'],
   ['check', 'Tasks with owners and due dates'],
+  ['evaluasi', 'My tasks: every task in one list, with reminders'],
   ['search', 'Search across every note and transcript'],
   ['share', 'Copy any section, share, or export an A4 PDF'],
   ['restore', 'Back up every note and recording to one file'],

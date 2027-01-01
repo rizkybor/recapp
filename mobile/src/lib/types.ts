@@ -14,7 +14,7 @@ export const TYPE_ABOUT: Record<NoteType, { when: string; recap: string }> = {
   evaluasi: { when: 'The team looks back after the work is done.', recap: 'What went well, issues, improvement plan' },
 };
 
-export type Task = { task: string; owner: string | null; due: string | null; done?: boolean };
+export type Task = { task: string; owner: string | null; due: string | null; /** YYYY-MM-DD; tidak ada pada catatan dari versi lama. */ dueDate?: string | null; done?: boolean };
 /** label sama dengan yang ada di transkrip; name adalah tebakan AI yang belum dikonfirmasi pengguna. */
 export type Speaker = { label: string; name: string | null; points: string[] };
 export type Section = { heading: string; items: string[] };

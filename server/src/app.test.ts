@@ -11,7 +11,7 @@ import { explain } from './ai.ts';
 import { createApp } from './app.ts';
 import { BusyError, UserError } from './errors.ts';
 import { maskWords } from './clean.ts';
-import { createSummarize, normalize, type NoteContent } from './summarize.ts';
+import { checkDate, createCombine, createSummarize, normalize, type NoteContent, overviewSchema } from './summarize.ts';
 import { formatWords } from './transcribe.ts';
 
 const note: NoteContent = { title: 'T', summary: 'S', sections: [], tasks: [], speakers: [] };
@@ -203,4 +203,16 @@ test('membatasi jumlah rekaman per hari', async (t) => {
   const { base, put } = await start(t, { maxPerDay: 1 });
   assert.equal((await put()).status, 202);
   assert.equal((await fetch(`${base}/v1/recaps/${randomUUID()}?type=meeting&recordedAt=1`, { method: 'PUT', headers: { ...auth, ...ai }, body: 'a' })).status, 429);
+});
+
+test('tanggal tenggat dari AI diperiksa, dan catatan lama tanpa tanggal tetap diterima', async () => {
+  const at = Date.UTC(2027, 0, 2);
+  assert.equal(checkDate('2027-01-08', at), '2027-01-08');
+  for (const bad of ['2027-02-30', '8 Januari', '2027-1-8', '1999-01-01', '2035-01-01', '', null, undefined]) assert.equal(checkDate(bad, at), null);
+  const task = { task: 'Kirim proposal', owner: 'Rina', due: 'Jumat depan' };
+  const draft = (dueDate: string) => async () => ({ content: { ...note, tasks: [{ ...task, dueDate }], hide: [] }, usage });
+  const one = await createSummarize(draft('2027-01-08'))('meeting', 'id', 'Speaker 1: halo', new Date(at));
+  assert.equal(one.content.tasks[0].dueDate, '2027-01-08');
+  const { sessions } = overviewSchema.parse({ sessions: [{ name: 'A', recordedAt: at, content: { ...note, tasks: [task] } }] });
+  assert.equal((await createCombine(draft('2027-13-01'))('meeting', 'id', sessions)).content.tasks[0].dueDate, null);
 });
