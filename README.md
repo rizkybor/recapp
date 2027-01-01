@@ -2,13 +2,13 @@
 
 <img src="design/logo/recapp-3d-icon.png" width="112" alt="Logo Recapp">
 
-# Recapp Professional
+# Recapp
 
 **Every voice, clearly recapped.**
 
 Perekam pintar untuk meeting, briefing, dan evaluasi. Recapp membedakan setiap pembicara, lalu mengubah percakapan menjadi keputusan, tugas, dan recap yang siap ditindaklanjuti.
 
-iPhone · Android (belum diuji) · Versi 1.3.0 · Dibuat oleh Jendela Cakra Digital
+iPhone · Android (belum diuji) · Versi 1.4.0 · Dibuat oleh Jendela Cakra Digital
 
 </div>
 
@@ -46,6 +46,7 @@ Rapat panjang bisa direkam bertahap, misalnya pembukaan dulu, lalu tiap divisi. 
 - Pencarian di semua catatan dan transkrip.
 
 **Kendali dan keamanan**
+- Akun per pengguna dengan email dan kata sandi. Catatan akun lain di HP yang sama tidak terlihat.
 - Pilih sendiri Gemini, Claude, atau GPT, beserta key dan modelnya.
 - Pemakaian token per bulan, dengan batas pengingat sendiri.
 - Kunci aplikasi dengan Face ID, sidik jari, atau kode sandi.
@@ -85,7 +86,7 @@ flowchart LR
 ```sh
 cd mobile
 npm install
-cp .env.example .env    # isi alamat dan kode akses server
+cp .env.example .env    # isi alamat server
 npm run ios        # butuh Xcode dan CocoaPods
 npm run android    # butuh Android Studio
 ```
@@ -101,7 +102,7 @@ Perekam terkunci sampai semua isian di Pengaturan lengkap dan lolos tes:
 - **AI for recaps**: Gemini, Claude, atau GPT, beserta key dan modelnya. Key disimpan di Keychain (iPhone) atau Keystore (Android), dikirim ke server lewat HTTPS saat memproses, dan tidak disimpan di server.
 - **Notes language**: bahasa isi catatan, English atau Indonesia.
 
-Alamat server dan kode aksesnya ditanam saat build dari `mobile/.env` (lihat `mobile/.env.example`). Setelah mengubahnya, aplikasi harus dibuat ulang. Kode itu bisa dibaca dari berkas aplikasinya, jadi sebelum aplikasi dibagikan ke umum, ganti dengan login per pengguna.
+Alamat server ditanam saat build dari `mobile/.env` (lihat `mobile/.env.example`). Setelah mengubahnya, aplikasi harus dibuat ulang.
 
 - **App lock**: Face ID, sidik jari, atau kode sandi untuk membuka catatan. Layar rekam tidak pernah dikunci.
 
@@ -111,6 +112,14 @@ Alamat server dan kode aksesnya ditanam saat build dari `mobile/.env` (lihat `mo
 - **Auto** (iPhone) menunggu, merekam saat ada orang berbicara, lalu menunggu lagi setelah 3 detik hening. Pengenalan suaranya berjalan di HP lewat SoundAnalysis; kodenya di `mobile/modules/voice-recorder`. Suara 2,5 detik sebelum ucapan terdeteksi ikut disimpan. Bila pengenalnya gagal, semuanya direkam.
 
 Keduanya tetap berjalan saat layar terkunci.
+
+## Akun
+
+Siapa pun bisa mendaftar dengan nama, email, dan kata sandi. Email dikonfirmasi dengan kode 6 angka, begitu juga saat lupa kata sandi. Akun bisa dihapus sendiri di **Settings**, lalu ketuk emailnya.
+
+Yang disimpan di server hanya nama, email, kata sandi yang sudah diacak (scrypt), dan jumlah menit rekaman. Catatan dan rekaman tetap di HP. Saat keluar, catatan disembunyikan sampai akun itu masuk lagi, dan key AI dihapus dari HP. Catatan dari versi sebelum ada login menjadi milik akun pertama yang masuk.
+
+Saldo Deepgram dipakai bersama, jadi ada jatah 300 menit per pengguna per bulan dan 1.200 menit per hari untuk semua pengguna. Ubah lewat `MINUTES_PER_MONTH` dan `MINUTES_PER_DAY`.
 
 ## Cadangan
 
@@ -137,13 +146,13 @@ Butuh Node 22.18 atau lebih baru.
 ```sh
 cd server
 npm install
-cp .env.example .env    # isi RECAPP_TOKEN dan DEEPGRAM_API_KEY
+cp .env.example .env    # isi DEEPGRAM_API_KEY
 npm start
 ```
 
 Isi `mobile/.env` dengan `http://localhost:8787` untuk simulator, atau alamat seperti `http://192.168.1.10:8787` untuk HP di Wi-Fi yang sama dengan `npm run ios`. Aplikasi versi rilis hanya menerima HTTPS, kecuali `localhost`.
 
-Server menghapus audio setelah diproses dan menyimpan hasilnya di memori paling lama 24 jam. Jumlah rekaman dibatasi 200 per hari agar kode akses yang bocor tidak menghabiskan saldo Deepgram. Kebijakan penyimpanan data di Deepgram dan layanan AI berlaku terpisah. Contohnya, isi yang dikirim lewat paket gratis Gemini dipakai Google untuk meningkatkan produknya, dan Claude Opus 5.6 mensyaratkan retensi data 30 hari.
+Server menghapus audio setelah diproses dan menyimpan hasilnya di memori paling lama 24 jam. Kebijakan penyimpanan data di Deepgram dan layanan AI berlaku terpisah. Contohnya, isi yang dikirim lewat paket gratis Gemini dipakai Google untuk meningkatkan produknya, dan Claude Opus 5.6 mensyaratkan retensi data 30 hari.
 
 ## Memasang di VPS
 
@@ -155,6 +164,17 @@ cd server
 ```
 
 Skrip ini menjalankan pemeriksaan, mengirim rilis baru, dan kembali ke rilis lama bila yang baru tidak sehat. `.env` tidak pernah ikut terkirim; di VPS letaknya `/opt/recapp/shared/.env`. Setelah mengubahnya: `sudo systemctl restart recapp`. Persiapan sekali saja ada di `deploy/setup.sh`.
+
+Kode pendaftaran dikirim lewat SMTP: isi `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, dan `SMTP_PASS`. Selama belum diisi, kodenya dibuat manual.
+
+```sh
+sudo recapp-admin list
+sudo recapp-admin code <email>              # kode pendaftaran atau lupa kata sandi, berlaku 24 jam
+sudo recapp-admin minutes <email> <angka>   # jatah khusus per bulan, atau "default"
+sudo recapp-admin remove <email>
+```
+
+Data akun ada di `/var/lib/recapp/accounts.db`, di luar folder rilis.
 
 ## Pemeriksaan
 

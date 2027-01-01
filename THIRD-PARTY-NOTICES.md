@@ -45,6 +45,7 @@ Recapp memakai komponen berikut. Masing-masing tetap memakai lisensinya sendiri,
 | --- | --- | --- |
 | @anthropic-ai/sdk | 1.25.0 | Apache-2.0 |
 | @google/genai | 3.12.0 | Apache-2.0 |
+| nodemailer | 11.4.1 | MIT-0 |
 | openai | 7.82.1 | Apache-2.0 |
 | zod | 4.6.7 | MIT |
 

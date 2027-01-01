@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Mengelola akun Recapp di VPS. Lihat src/admin.ts untuk daftar perintah.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Jalankan dengan sudo." >&2; exit 1; }
+cd /opt/recapp/current
+exec runuser -u recapp -- env STATE_DIRECTORY=/var/lib/recapp NODE_NO_WARNINGS=1 /opt/recapp/node/bin/node src/admin.ts "$@"

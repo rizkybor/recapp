@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 
+import { createAccounts } from './accounts.ts';
 import { explain } from './ai.ts';
 import { createApp } from './app.ts';
 import { BusyError, UserError } from './errors.ts';
@@ -19,8 +20,10 @@ const recap = { content: note, usage, transcript: 'T' };
 const auth = { Authorization: 'Bearer rahasia' };
 const ai = { 'X-AI-Provider': 'gemini', 'X-AI-Model': 'model-a', 'X-AI-Key': 'kunci' };
 
+const heard = (text: string, seconds = 60) => ({ text, seconds });
+
 async function start(t: TestContext, over: Partial<Parameters<typeof createApp>[0]> = {}) {
-  const server = createApp({ token: 'rahasia', checkAi: async () => usage, transcribe: async (p) => `isi:${await readFile(p, 'utf8')}`, summarize: async (_ai, _type, _language, transcript) => ({ ...recap, transcript }), combine: async () => recap, ...over });
+  const server = createApp({ accounts: createAccounts({ path: ':memory:', sendMail: null }), oldToken: 'rahasia', checkAi: async () => usage, transcribe: async (p) => heard(`isi:${await readFile(p, 'utf8')}`), summarize: async (_ai, _type, _language, transcript) => ({ ...recap, transcript }), combine: async () => recap, ...over });
   server.listen(0);
   await once(server, 'listening');
   t.after(() => server.close());
@@ -48,7 +51,7 @@ test('menolak kode akses yang salah', async (t) => {
 
 test('memproses rekaman lalu menghapus audionya', async (t) => {
   let path = '';
-  const { put, settled } = await start(t, { transcribe: async (p) => ((path = p), readFile(p, 'utf8')) });
+  const { put, settled } = await start(t, { transcribe: async (p) => ((path = p), heard(await readFile(p, 'utf8'))) });
   assert.equal((await put('suara')).status, 202);
   assert.deepEqual(await settled(), { status: 'done', content: note, transcript: 'suara', usage });
   for (let i = 0; i < 1000 && existsSync(path); i++) await new Promise((r) => setTimeout(r, 10));
@@ -57,7 +60,7 @@ test('memproses rekaman lalu menghapus audionya', async (t) => {
 
 test('kiriman ulang tidak diproses dua kali', async (t) => {
   let runs = 0;
-  const { put, settled } = await start(t, { transcribe: async () => (runs++, 'x') });
+  const { put, settled } = await start(t, { transcribe: async () => (runs++, heard('x')) });
   await put();
   await settled();
   assert.equal((await put()).status, 202);
@@ -71,7 +74,7 @@ test('kegagalan bisa dicoba lagi, dan detail internal tidak bocor', async (t) =>
     transcribe: async () => {
       const e = errors.shift();
       if (e) throw e;
-      return 'x';
+      return heard('x');
     },
   });
   await put();

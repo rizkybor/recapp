@@ -20,3 +20,6 @@ DerivedData/
 # Rekaman uji
 *.m4a
 *.wav
+
+# Data akun saat server dijalankan di komputer ini
+accounts.db*

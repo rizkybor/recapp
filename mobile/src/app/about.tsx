@@ -8,7 +8,7 @@ import { Button, Card, T } from '@/components/ui';
 import { DESCRIPTION, TAGLINE } from '@/lib/app';
 import { useLive } from '@/lib/db';
 import { AI, getModel, getProvider } from '@/lib/settings';
-import { fonts, makeStyles, radius, space, useColors } from '@/lib/theme';
+import { makeStyles, radius, space, useColors } from '@/lib/theme';
 
 const FEATURES: [IconName, string][] = [
   ['mic', 'Record in the background, with pause and resume'],
@@ -37,7 +37,7 @@ export default function About() {
     <ScrollView contentContainerStyle={[s.page, { paddingBottom: insets.bottom + space.xl }]}>
       <View style={s.hero}>
         <Image source={require('../../assets/logo-3d.png')} style={s.logo} accessibilityIgnoresInvertColors />
-        <T v="title">Recapp <T v="title" tone="muted" style={{ fontFamily: fonts.regular }}>Professional</T></T>
+        <T v="title">Recapp</T>
         <T v="heading" style={{ textAlign: 'center' }}>{TAGLINE}</T>
         <T tone="muted" style={{ textAlign: 'center' }}>{DESCRIPTION}</T>
       </View>

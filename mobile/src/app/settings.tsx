@@ -4,6 +4,7 @@ import { Alert, Pressable, ScrollView, Switch, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Button, Card, Chips, Field, T } from '@/components/ui';
+import { getAccount } from '@/lib/account';
 import { BusyError, checkSetup, ServerError } from '@/lib/api';
 import { BackupError, backupSize, closeBackup, createBackup, getLastBackup, openBackup, type Opened, restoreBackup, setLastBackup } from '@/lib/backup';
 import { getUsage, listNotes, useLive } from '@/lib/db';
@@ -29,6 +30,7 @@ export default function Settings() {
   const s = useStyles();
   const ready = useLive(isReady);
   const language = useLive(getLanguage);
+  const account = useLive(getAccount);
   const [form, setForm] = useState<Setup | null>(null);
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,6 +115,8 @@ export default function Settings() {
       <LockCard />
 
       <View style={s.links}>
+        <Link icon="people" label={account.email} onPress={() => router.push('/account')} />
+        <View style={s.line} />
         <Link icon="book" label="Guide" onPress={() => router.push('/guide')} />
         <View style={s.line} />
         <Link icon="info" label="About Recapp" onPress={() => router.push('/about')} />
@@ -274,7 +278,7 @@ function Link({ icon, label, onPress }: { icon: IconName; label: string; onPress
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s.link, pressed && { opacity: 0.6 }]}>
       <Icon name={icon} color={c.primary} size={20} />
-      <T v="label" style={{ flex: 1 }}>{label}</T>
+      <T v="label" numberOfLines={1} style={{ flex: 1 }}>{label}</T>
       <Icon name="chevron" color={c.muted} size={14} />
     </Pressable>
   );

@@ -3,7 +3,7 @@ import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
 import { type Backup, BackupError, encodeHead, HEAD_BYTES, planRestore, readHead, readList } from './backup-format';
-import { applyRestore, audioFile, getSetting, listNotes, setSetting } from './db';
+import { applyRestore, audioFile, foreignIds, getSetting, listNotes, setSetting } from './db';
 import { isMeeting, type Note } from './types';
 
 export { BackupError };
@@ -107,6 +107,10 @@ export async function openBackup(): Promise<Opened | null> {
       const size = input.size ?? 0;
       const length = readHead(await input.readBytes(HEAD_BYTES), size);
       const backup = readList(await input.readBytes(length), size);
+      const foreign = foreignIds();
+      if (backup.entries.some((e) => foreign.has(e.note.id))) {
+        throw new BackupError('These notes belong to another account on this phone. Sign in with that account to restore them.');
+      }
       const fresh = planRestore(listNotes(), backup.entries).insert.filter((n) => !isMeeting(n)).length;
       return { file, backup, start: HEAD_BYTES + length, fresh };
     } finally {
