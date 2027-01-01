@@ -3,7 +3,7 @@
     "name": "Recapp",
     "slug": "recapp",
     "scheme": "recapp",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -73,7 +73,9 @@
         {
           "faceIDPermission": "Recapp uses Face ID to unlock your notes."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker",
+      "./plugins/without-push"
     ],
     "experiments": {
       "typedRoutes": true

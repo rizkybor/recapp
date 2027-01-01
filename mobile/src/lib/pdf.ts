@@ -3,7 +3,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
-import { count, formatDate, formatDuration } from './format';
+import { count, dueText, formatDate, formatDuration } from './format';
 import { getLanguage } from './settings';
 import { type Note, type NoteContent, sessionName, TYPE_LABEL } from './types';
 
@@ -21,7 +21,7 @@ function contentHtml(content: NoteContent) {
     .map((s) => `<section><h3>${esc(s.heading)}</h3><ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></section>`)
     .join('');
   const tasks = content.tasks.map(
-    (t) => `<tr><td class="box">${t.done ? '&#10003;' : ''}</td><td>${esc(t.task)}</td><td>${esc(t.owner ?? '-')}</td><td>${esc(t.due ?? '-')}</td></tr>`,
+    (t) => `<tr><td class="box">${t.done ? '&#10003;' : ''}</td><td>${esc(t.task)}</td><td>${esc(t.owner ?? '-')}</td><td>${esc(dueText(t) ?? '-')}</td></tr>`,
   );
   const table = tasks.length
     ? `<section><h3>Tasks</h3><table><thead><tr><th class="box">Done</th><th>Task</th><th>Owner</th><th>Due</th></tr></thead><tbody>${tasks.join('')}</tbody></table></section>`
@@ -52,7 +52,6 @@ h2 { font-size: 16px; margin: 0 0 2px; }
 h3 { font-size: 12.5px; margin: 0 0 5px; break-after: avoid; page-break-after: avoid; }
 h4 { font-size: 11px; margin: 7px 0 2px; break-after: avoid; page-break-after: avoid; }
 .meta { margin: 0; color: #5B626F; font-size: 10px; }
-.summary, li { text-align: justify; -webkit-hyphens: auto; hyphens: auto; }
 .summary { font-size: 12px; margin: 14px 0 16px; }
 section { margin-bottom: 15px; }
 ul { margin: 0; padding-left: 16px; }

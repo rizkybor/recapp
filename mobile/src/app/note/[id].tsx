@@ -7,8 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { SpeakersCard, TranscriptCard } from '@/components/speakers';
-import { Button, Card, IconButton, Notice, Prose, T, Tabs, tick, TypeTag } from '@/components/ui';
-import { audioFile, deleteNote, getNote, listSessions, saveContent, useLive } from '@/lib/db';
+import { TaskRow } from '@/components/task-row';
+import { Button, Card, IconButton, Notice, Prose, T, Tabs, TypeTag } from '@/components/ui';
+import { audioFile, deleteNote, getNote, listSessions, saveTask, useLive } from '@/lib/db';
 import { count, formatDate, formatDuration, itemsToText, noteToText, tasksToText } from '@/lib/format';
 import { showMoment } from '@/lib/moment';
 import { exportPdf } from '@/lib/pdf';
@@ -96,7 +97,7 @@ function NoteView({ note }: { note: Note }) {
                 <SpeakersCard note={note} />
               </>
             )}
-            {tab === 'tasks' && <Tasks content={content} onToggle={(i) => toggleTask(note, i)} />}
+            {tab === 'tasks' && <Tasks noteId={note.id} content={content} />}
             {tab === 'transcript' && <TranscriptCard note={note} />}
           </>
         )}
@@ -182,7 +183,7 @@ function MeetingView({ meeting }: { meeting: Note }) {
           </>
         )}
         {content && tab === 'recap' && <Summary content={content} />}
-        {content && tab === 'tasks' && <Tasks content={content} onToggle={(i) => toggleTask(meeting, i)} />}
+        {content && tab === 'tasks' && <Tasks noteId={meeting.id} content={content} />}
         {(!content || tab === 'sessions') && (
           <>
             {sessions.map((x, i) => <SessionRow key={x.id} session={x} number={i + 1} />)}
@@ -214,12 +215,6 @@ function SessionRow({ session, number }: { session: Note; number: number }) {
       <Icon name="chevron" color={c.muted} size={14} />
     </Pressable>
   );
-}
-
-function toggleTask(note: Note, index: number) {
-  if (!note.content) return;
-  tick();
-  saveContent(note.id, { ...note.content, tasks: note.content.tasks.map((t, i) => (i === index ? { ...t, done: !t.done } : t)) });
 }
 
 function Header({ note, deleteText }: { note: Note; deleteText: string }) {
@@ -316,27 +311,15 @@ function Summary({ content }: { content: NoteContent }) {
   );
 }
 
-function Tasks({ content, onToggle }: { content: NoteContent; onToggle: (i: number) => void }) {
-  const c = useColors();
+function Tasks({ noteId, content }: { noteId: string; content: NoteContent }) {
   const s = useStyles();
   if (content.tasks.length === 0) return <T tone="muted">No tasks in this note. Tap Edit to add one.</T>;
   return (
     <Card title="Tasks" copyText={tasksToText(content.tasks)}>
       {content.tasks.map((t, i) => (
-        <Pressable
-          key={i}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: !!t.done }}
-          onPress={() => onToggle(i)}
-          style={[s.task, i > 0 && s.divided]}>
-          <View style={[s.check, t.done && { backgroundColor: c.primary, borderColor: c.primary }]}>
-            {t.done && <Icon name="check" color={c.onPrimary} size={14} />}
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <T v="label" tone={t.done ? 'muted' : 'text'} style={t.done && { textDecorationLine: 'line-through' }}>{t.task}</T>
-            <T v="small" tone="muted">{[t.owner ?? 'No owner yet', t.due].filter(Boolean).join('  ·  ')}</T>
-          </View>
-        </Pressable>
+        <View key={i} style={i > 0 && s.divided}>
+          <TaskRow task={t} onToggle={() => saveTask(noteId, i, { done: !t.done })} onOpen={() => router.push({ pathname: '/task/[id]', params: { id: noteId, index: String(i) } })} />
+        </View>
       ))}
     </Card>
   );
@@ -402,9 +385,7 @@ const useStyles = makeStyles((c) => ({
   number: { width: 36, height: 36, borderRadius: 12, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center' },
   item: { flexDirection: 'row', gap: space.md },
   bullet: { width: 7, height: 7, borderRadius: 4, marginTop: 9 },
-  task: { flexDirection: 'row', gap: space.md, minHeight: 44, alignItems: 'flex-start' },
   divided: { borderTopWidth: 1, borderTopColor: c.line, paddingTop: space.md },
-  check: { width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: c.muted, alignItems: 'center', justifyContent: 'center' },
   player: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: radius.lg, padding: 14 },
   play: { width: 48, height: 48, borderRadius: 24, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
   seek: { height: 28, justifyContent: 'center' },

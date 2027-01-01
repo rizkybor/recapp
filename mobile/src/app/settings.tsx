@@ -11,6 +11,7 @@ import { getUsage, listNotes, useLive } from '@/lib/db';
 import { authenticate, isLockOn, setLockOn } from '@/lib/lock';
 import { count, formatDate, formatNumber, formatSize } from '@/lib/format';
 import { showMoment } from '@/lib/moment';
+import { askForReminders, getReminderHour, isReminderOn, REMINDER_HOURS, setReminderHour, turnOffReminders } from '@/lib/reminders';
 import { AI, AI_PROVIDERS, type AiProvider, getKey, getLanguage, getLimit, getModel, getSetup, isReady, LANGUAGES, recordUsage, saveSetup, setLanguage, setLimit, setReady, type Setup } from '@/lib/settings';
 import { isMeeting } from '@/lib/types';
 import { makeStyles, radius, space, useColors } from '@/lib/theme';
@@ -109,6 +110,8 @@ export default function Settings() {
         <Chips inset={false} options={LANGUAGES} value={language} onChange={setLanguage} />
         <T v="small" tone="muted">Applies to new recaps. Transcripts stay in the language spoken.</T>
       </Card>
+
+      <ReminderCard />
 
       <BackupCard />
 
@@ -232,6 +235,25 @@ function LockCard() {
         </View>
         <Switch accessibilityLabel="App lock" value={on} onValueChange={(v) => void change(v)} trackColor={{ true: c.primary, false: c.line }} thumbColor={on ? c.onPrimary : undefined} />
       </View>
+    </Card>
+  );
+}
+
+function ReminderCard() {
+  const c = useColors();
+  const s = useStyles();
+  const on = useLive(isReminderOn);
+  const hour = useLive(getReminderHour);
+  return (
+    <Card title="Task reminders">
+      <View style={s.lock}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="label">Remind me when tasks are due</T>
+          <T v="small" tone="muted">One notification in the morning of the due date. With App lock on, it does not show what the tasks are.</T>
+        </View>
+        <Switch accessibilityLabel="Task reminders" value={on} onValueChange={(v) => (v ? void askForReminders() : turnOffReminders())} trackColor={{ true: c.primary, false: c.line }} thumbColor={on ? c.onPrimary : undefined} />
+      </View>
+      {on && <Chips inset={false} options={REMINDER_HOURS.map((h) => ({ value: String(h), label: `0${h}:00` }))} value={String(hour)} onChange={(h) => setReminderHour(Number(h))} />}
     </Card>
   );
 }

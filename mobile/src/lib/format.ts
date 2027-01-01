@@ -9,6 +9,15 @@ export function formatDate(ms: number) {
   return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** Dari YYYY-MM-DD menjadi "Fri, 8 Jan 2027". */
+export function formatDay(key: string) {
+  const [y, m, d] = key.split('-').map(Number);
+  return `${DAYS[new Date(y, m - 1, d).getDay()]}, ${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/** Tenggat seperti yang diucapkan, atau tanggalnya bila hanya itu yang ada. */
+export const dueText = (t: Task) => t.due ?? (t.dueDate ? formatDay(t.dueDate) : null);
+
 export function formatDuration(ms: number) {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
@@ -21,7 +30,7 @@ export const itemsToText = (items: string[]) => items.map((i) => `• ${i}`).joi
 export const tasksToText = (tasks: Task[]) =>
   tasks
     .map((t) => {
-      const meta = [t.owner, t.due].filter(Boolean).join(', ');
+      const meta = [t.owner, dueText(t)].filter(Boolean).join(', ');
       return `${t.done ? '✅' : '⬜'} ${t.task}${meta ? ` (${meta})` : ''}`;
     })
     .join('\n');

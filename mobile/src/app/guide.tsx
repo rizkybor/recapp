@@ -71,7 +71,7 @@ export default function Guide() {
       body: (
         <View style={s.steps}>
           <Step icon="server" title="Create overall recap" text="Combine every session into one summary and one task list." />
-          <Step icon="check" title="Tick off tasks" text="See who does what, and by when." />
+          <Step icon="check" title="Keep up with tasks" text="My tasks lists them all and can remind you when they are due." />
           <Step icon="share" title="Copy, share or export" text="Copy one section, send the recap to WhatsApp, or export an A4 PDF." />
         </View>
       ),

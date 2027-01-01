@@ -80,6 +80,8 @@ export const type = StyleSheet.create({
   body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 25 },
   label: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
   small: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19 },
+  /** Keterangan pendek di layar rekam. */
+  caption: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16 },
 });
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };

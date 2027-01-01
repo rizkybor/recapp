@@ -19,10 +19,8 @@ export function T({ v = 'body', tone = 'text', color, style, ...props }: TextPro
   return <Text {...props} style={[type[v], { color: color ?? c[tone] }, style]} />;
 }
 
-/** Paragraf hasil recap: rata kiri-kanan dan bisa dipilih. */
-export function Prose({ style, ...props }: TextProps) {
-  return <T selectable android_hyphenationFrequency="normal" {...props} style={[{ textAlign: 'justify' }, style]} />;
-}
+/** Paragraf hasil recap: bisa dipilih untuk disalin. */
+export const Prose = (props: TextProps) => <T selectable {...props} />;
 
 export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
   label: string;

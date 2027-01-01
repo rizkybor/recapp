@@ -3,7 +3,7 @@ import * as SQLite from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 
 import type { RestorePlan } from './backup-format';
-import { isMeeting, type Note, type NoteContent } from './types';
+import { isMeeting, type Note, type NoteContent, type Task } from './types';
 
 const db = SQLite.openDatabaseSync('recapp.db');
 db.execSync(`
@@ -186,6 +186,25 @@ export function saveContent(id: string, content: NoteContent) {
   changed();
 }
 
+/**
+ * Mengubah satu tugas. Tugas yang sama di recap keseluruhan dan sesinya ikut berubah,
+ * agar yang sudah dicentang tidak muncul lagi dari catatan lain di rapat itu.
+ */
+export function saveTask(id: string, index: number, patch: Partial<Task>) {
+  const note = getNote(id);
+  const old = note?.content?.tasks[index];
+  if (!note || !old) return;
+  const related = isMeeting(note) ? listSessions(id) : note.parentId ? [getNote(note.parentId), ...listSessions(note.parentId)] : [];
+  db.withTransactionSync(() => {
+    for (const n of [note, ...related.filter((r) => r && r.id !== id)]) {
+      if (!n?.content) continue;
+      const tasks = n.content.tasks.map((t, i) => ((n.id === id ? i === index : t.task === old.task) ? { ...t, ...patch } : t));
+      db.runSync('UPDATE notes SET content = ? WHERE id = ?', JSON.stringify({ ...n.content, tasks }), n.id);
+    }
+  });
+  changed();
+}
+
 /** Nama pembicara berubah, jadi recap keseluruhan perlu diperbarui juga. */
 export function saveSpeakers(id: string, content: NoteContent, transcript: string) {
   db.runSync('UPDATE notes SET transcript = ? WHERE id = ?', transcript, id);
@@ -246,6 +265,11 @@ export function addUsage(provider: string, tokens: number) {
 /** Pemakaian AI bulan ini yang tercatat oleh Recapp di HP ini. */
 export const getUsage = (provider: string) =>
   db.getFirstSync<{ tokens: number; requests: number }>('SELECT tokens, requests FROM usage WHERE month = ? AND provider = ?', thisMonth(), provider) ?? { tokens: 0, requests: 0 };
+
+export function onChange(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
 
 /** Membaca ulang data setiap kali database berubah. */
 export function useLive<T>(read: () => T): T {
