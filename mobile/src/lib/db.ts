@@ -36,6 +36,15 @@ if (db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_versi
   });
 }
 
+if (db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version < 2) {
+  db.withTransactionSync(() => {
+    db.execSync(`
+      ALTER TABLE notes ADD COLUMN owner TEXT;
+      PRAGMA user_version = 2;
+    `);
+  });
+}
+
 type Row = {
   id: string;
   type: Note['type'];
@@ -73,9 +82,18 @@ const toNote = (r: Row): Note => ({
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
+/** Email akun di HP ini. Catatan akun lain di HP yang sama tidak pernah ditampilkan. */
+const owner = () => getSetting('accountEmail') ?? '';
+
 export function listNotes(): Note[] {
-  return db.getAllSync<Row>('SELECT * FROM notes ORDER BY created_at DESC').map(toNote);
+  return db.getAllSync<Row>('SELECT * FROM notes WHERE owner = ? ORDER BY created_at DESC', owner()).map(toNote);
 }
+
+/** Catatan dari sebelum ada login menjadi milik akun pertama yang masuk. */
+export const claimNotes = (email: string) => db.runSync('UPDATE notes SET owner = ? WHERE owner IS NULL', email);
+
+/** Nomor catatan milik akun lain di HP ini. */
+export const foreignIds = () => new Set(db.getAllSync<{ id: string }>('SELECT id FROM notes WHERE owner IS NOT ?', owner()).map((r) => r.id));
 
 export function getNote(id: string): Note | null {
   const row = db.getFirstSync<Row>('SELECT * FROM notes WHERE id = ?', id);
@@ -131,10 +149,10 @@ export function insertNote(n: Note) {
 
 function insertRow(n: Note) {
   db.runSync(
-    'INSERT INTO notes (id, type, title, created_at, duration_ms, audio_path, status, error, is_demo, content, transcript, parent_id, topic, job_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO notes (id, type, title, created_at, duration_ms, audio_path, status, error, is_demo, content, transcript, parent_id, topic, job_id, owner) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     n.id, n.type, n.title, n.createdAt, n.durationMs, n.audioPath, n.status, n.error,
     n.isDemo ? 1 : 0, n.content ? JSON.stringify(n.content) : null, n.transcript,
-    n.parentId, n.topic, n.jobId,
+    n.parentId, n.topic, n.jobId, owner(),
   );
 }
 

@@ -47,7 +47,6 @@ export function noteToHtml(note: Note, sessions: Note[] = []) {
 * { box-sizing: border-box; }
 body { margin: 0; font: 11px/1.55 -apple-system, Roboto, sans-serif; color: #0E1116; }
 .brand { display: flex; align-items: center; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid #DDE0E6; font-size: 14px; font-weight: 700; }
-.brand span { font-weight: 400; color: #5B626F; }
 h1 { font-size: 23px; line-height: 1.25; margin: 22px 0 6px; }
 h2 { font-size: 16px; margin: 0 0 2px; }
 h3 { font-size: 12.5px; margin: 0 0 5px; break-after: avoid; page-break-after: avoid; }
@@ -67,10 +66,10 @@ th, td { padding: 6px 8px 6px 0; border-bottom: 1px solid #DDE0E6; vertical-alig
 article { margin-top: 26px; padding-top: 18px; border-top: 2px solid #0E1116; }
 footer { margin-top: 26px; padding-top: 10px; border-top: 1px solid #DDE0E6; font-size: 9px; color: #5B626F; }
 </style></head><body>
-<div class="brand">${LOGO}<div>Recapp <span>Professional</span></div></div>
+<div class="brand">${LOGO}<div>Recapp</div></div>
 <h1>${esc(note.content.title)}</h1><p class="meta">${esc(meta.filter(Boolean).join(' · '))}</p>
 ${contentHtml(note.content)}${bySession}
-<footer>Created with Recapp Professional by Jendela Cakra Digital.${note.isDemo ? ' Contains sample notes.' : ''}</footer>
+<footer>Created with Recapp by Jendela Cakra Digital.${note.isDemo ? ' Contains sample notes.' : ''}</footer>
 </body></html>`;
 }
 

@@ -7,8 +7,11 @@ import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import type { Accounts, User } from './accounts.ts';
 import { type AiConfig, PROVIDERS } from './ai.ts';
 import { BusyError, UserError } from './errors.ts';
+import { createThrottle } from './throttle.ts';
+import type { Transcript } from './transcribe.ts';
 import { NOTE_TYPES, type Language, LANGUAGES, type NoteContent, type NoteType, overviewSchema, type Recap, type Sessions, type Usage } from './summarize.ts';
 
 type Job =
@@ -17,13 +20,15 @@ type Job =
   | { status: 'done'; content: NoteContent; transcript: string; usage: Usage };
 
 type Options = {
-  token: string;
-  transcribe: (audioPath: string) => Promise<string>;
+  accounts: Accounts;
+  /** Kode akses aplikasi versi 1.3 ke bawah. Kosongkan setelah semua HP memakai login. */
+  oldToken?: string;
+  transcribe: (audioPath: string) => Promise<Transcript>;
   summarize: (ai: AiConfig, type: NoteType, language: Language, transcript: string, recordedAt: Date, topic?: string) => Promise<Recap & { transcript: string }>;
   /** Recap keseluruhan dari catatan beberapa sesi. */
   combine: (ai: AiConfig, type: NoteType, language: Language, sessions: Sessions) => Promise<Recap>;
   checkAi: (ai: AiConfig) => Promise<Usage>;
-  /** Batas rekaman per hari, agar kode akses yang bocor tidak bisa menghabiskan saldo Deepgram. */
+  /** Batas rekaman per hari dari semua pengguna. */
   maxPerDay?: number;
   maxBytes?: number;
   /** Berapa lama hasil disimpan di memori untuk diambil aplikasi. */
@@ -31,6 +36,11 @@ type Options = {
 };
 
 const MAX_OVERVIEW_BYTES = 2 * 1024 * 1024;
+const MAX_AUTH_BYTES = 4096;
+/** Aplikasi merekam 64 kbps. Dua kali lipatnya diterima, agar rekaman raksasa tidak lolos dengan sisa jatah sedikit. */
+const BYTES_PER_SECOND = 16_000;
+const MAX_ACTIVE = 6;
+const OLD_APP: User = { id: 0, email: '', name: '', minutes: null };
 
 class TooLarge extends Error {}
 /** Ringkas, karena galat dari layanan AI bisa memuat potongan isi rapat. */
@@ -48,11 +58,16 @@ function aiConfig(req: IncomingMessage): AiConfig | string {
   return { provider, model, key };
 }
 
-export function createApp({ token, transcribe, summarize, combine, checkAi, maxPerDay = 200, maxBytes = 300 * 1024 * 1024, keepMs = 24 * 3600_000 }: Options) {
+export function createApp({ accounts, oldToken, transcribe, summarize, combine, checkAi, maxPerDay = 200, maxBytes = 300 * 1024 * 1024, keepMs = 24 * 3600_000 }: Options) {
   const jobs = new Map<string, Job>();
   let day = '';
   let today = 0;
-  const expected = hash(`Bearer ${token}`);
+  const active = new Map<number, number>();
+  // Banyak HP bisa berbagi satu IP lewat operator seluler, jadi batas per IP dibuat longgar.
+  const perIp = createThrottle(60, 10 * 60_000);
+  const signupsPerIp = createThrottle(20, 24 * 3600_000);
+  const perEmail = createThrottle(20, 15 * 60_000);
+  const aiChecks = createThrottle(30, 10 * 60_000);
 
   function finish(id: string, job: Job) {
     jobs.set(id, job);
@@ -70,12 +85,68 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
     }
   }
 
-  async function receive(req: IncomingMessage, audioPath: string) {
+  async function readBody(req: IncomingMessage, max: number): Promise<string | null> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size <= max) chunks.push(chunk);
+    }
+    return size > max ? null : Buffer.concat(chunks).toString('utf8');
+  }
+
+  async function readObject(req: IncomingMessage): Promise<Record<string, unknown>> {
+    try {
+      const data: unknown = JSON.parse((await readBody(req, MAX_AUTH_BYTES)) ?? '');
+      return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  const bearer = (req: IncomingMessage) => /^Bearer (.{1,200})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+  function whoIs(req: IncomingMessage): User | null {
+    const token = bearer(req);
+    if (oldToken && timingSafeEqual(hash(token), hash(oldToken))) return OLD_APP;
+    return accounts.authenticate(token);
+  }
+
+  /** X-Real-IP hanya dipercaya dari nginx di mesin yang sama. */
+  function ipOf(req: IncomingMessage) {
+    const direct = req.socket.remoteAddress ?? '';
+    return /^(::ffff:)?127\.|^::1$/.test(direct) ? String(req.headers['x-real-ip'] ?? direct) : direct;
+  }
+
+  async function auth(action: string, req: IncomingMessage) {
+    const ip = ipOf(req);
+    const body = await readObject(req);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
+    if (!perIp(ip) || !perEmail(`${email} ${ip}`) || (action === 'signup' && !signupsPerIp(ip))) {
+      return { status: 429, body: { error: 'Too many attempts. Wait a few minutes, then try again.' } };
+    }
+    return accounts.actions[action](body);
+  }
+
+  const byteLimit = (user: User) => (user === OLD_APP ? Infinity : accounts.remaining(user).own * BYTES_PER_SECOND + 1_000_000);
+
+  /** Alasan penolakan bila jatah habis, atau null. */
+  function quotaProblem(user: User, bytes: number) {
+    if (user === OLD_APP) return null;
+    const { own, shared } = accounts.remaining(user);
+    if (own <= 0 || bytes > byteLimit(user)) {
+      const { usedMinutes, limitMinutes } = accounts.usage(user);
+      return `This recording does not fit in your monthly limit (${usedMinutes} of ${limitMinutes} minutes used). It is safe on this phone; try again next month.`;
+    }
+    if (shared <= 0) return 'Recapp is at its daily limit. Your recording is safe on this phone; try again tomorrow.';
+    return null;
+  }
+
+  async function receive(req: IncomingMessage, audioPath: string, max: number) {
     let size = 0;
     const limit = new Transform({
       transform(chunk: Buffer, _enc, done) {
         size += chunk.length;
-        done(size > maxBytes ? new TooLarge() : null, chunk);
+        done(size > max ? new TooLarge() : null, chunk);
       },
     });
     await pipeline(req, limit, createWriteStream(audioPath));
@@ -83,15 +154,10 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
   }
 
   async function receiveSessions(req: IncomingMessage): Promise<Sessions | null> {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size <= MAX_OVERVIEW_BYTES) chunks.push(chunk);
-    }
-    if (size > MAX_OVERVIEW_BYTES) return null;
+    const body = await readBody(req, MAX_OVERVIEW_BYTES);
+    if (body === null) return null;
     try {
-      return overviewSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8'))).sessions;
+      return overviewSchema.parse(JSON.parse(body)).sessions;
     } catch {
       return null;
     }
@@ -101,15 +167,40 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
     const send = (status: number, body: object) => {
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     };
-    if (!timingSafeEqual(hash(req.headers.authorization ?? ''), expected)) return send(401, { error: 'Wrong access code.' });
-
     const url = new URL(req.url ?? '/', 'http://localhost');
+
+    const action = /^\/v1\/auth\/(signup|verify|login|forgot|reset)$/.exec(url.pathname)?.[1];
+    if (action && req.method === 'POST') {
+      const reply = await auth(action, req);
+      return send(reply.status, reply.body);
+    }
+
+    const user = whoIs(req);
+    if (!user) {
+      req.resume();
+      return send(401, { error: 'Please sign in again.' });
+    }
+    if (user !== OLD_APP) {
+      if (req.method === 'GET' && url.pathname === '/v1/me') return send(200, { email: user.email, name: user.name, ...accounts.usage(user) });
+      if (req.method === 'POST' && url.pathname === '/v1/auth/logout') {
+        req.resume();
+        accounts.logout(bearer(req));
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/auth/delete') {
+        const body = await readObject(req);
+        if (!perEmail(`hapus ${user.id}`)) return send(429, { error: 'Too many attempts. Wait a few minutes, then try again.' });
+        const reply = await accounts.remove(user, body.password);
+        return send(reply.status, reply.body);
+      }
+    }
     if (req.method === 'GET' && url.pathname === '/v1/status') return send(200, { ok: true });
 
     if (req.method === 'POST' && url.pathname === '/v1/ai-check') {
       req.resume();
       const ai = aiConfig(req);
       if (typeof ai === 'string') return send(400, { error: ai });
+      if (!aiChecks(String(user.id))) return send(429, { error: 'Too many tests. Wait a few minutes, then try again.' });
       try {
         return send(200, { ok: true, usage: await checkAi(ai) });
       } catch (e) {
@@ -118,8 +209,10 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
       }
     }
 
-    const id = /^\/v1\/recaps\/([0-9a-f-]{36})$/i.exec(url.pathname)?.[1];
-    if (!id) return send(404, { error: 'Not found.' });
+    const uuid = /^\/v1\/recaps\/([0-9a-f-]{36})$/i.exec(url.pathname)?.[1];
+    if (!uuid) return send(404, { error: 'Not found.' });
+    // Hasil hanya bisa diambil oleh pemiliknya, walau orang lain mengetahui nomornya.
+    const id = `${user.id}:${uuid}`;
     const job = jobs.get(id);
     if (req.method === 'GET') return job ? send(200, job) : send(404, { error: 'Unknown recording.' });
     if (req.method !== 'PUT') return send(405, { error: 'Method not supported.' });
@@ -142,14 +235,33 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
       return send(400, { error: ai });
     }
 
+    const working = active.get(user.id) ?? 0;
+    if (working >= MAX_ACTIVE) {
+      req.resume();
+      return send(429, { error: 'Several recordings are still being processed. Try again when they are done.' });
+    }
+    const track = (work: Promise<void>) => {
+      active.set(user.id, (active.get(user.id) ?? 0) + 1);
+      void work.finally(() => {
+        const left = (active.get(user.id) ?? 1) - 1;
+        if (left > 0) active.set(user.id, left);
+        else active.delete(user.id);
+      });
+    };
+
     if (isOverview) {
       const sessions = await receiveSessions(req);
       if (!sessions) return send(400, { error: 'Invalid session data.' });
       jobs.set(id, { status: 'processing' });
-      void run(id, async () => ({ ...(await combine(ai, type, language, sessions)), transcript: '' }));
+      track(run(id, async () => ({ ...(await combine(ai, type, language, sessions)), transcript: '' })));
       return send(202, { status: 'processing' });
     }
 
+    const problem = quotaProblem(user, Number(req.headers['content-length'] ?? 0));
+    if (problem) {
+      req.resume();
+      return send(429, { error: problem });
+    }
     const date = new Date().toISOString().slice(0, 10);
     if (date !== day) [day, today] = [date, 0];
     if (++today > maxPerDay) {
@@ -160,7 +272,7 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
     const dir = await mkdtemp(join(tmpdir(), 'recapp-'));
     const audioPath = join(dir, 'audio.m4a');
     try {
-      if ((await receive(req, audioPath)) === 0) throw new UserError('The recording is empty.');
+      if ((await receive(req, audioPath, Math.min(maxBytes, byteLimit(user)))) === 0) throw new UserError('The recording is empty.');
     } catch (e) {
       jobs.delete(id);
       await rm(dir, { recursive: true, force: true });
@@ -168,15 +280,17 @@ export function createApp({ token, transcribe, summarize, combine, checkAi, maxP
       if (e instanceof UserError) return send(400, { error: e.message });
       throw e;
     }
-    void run(id, async () => {
+    track(run(id, async () => {
       try {
-        const transcript = await transcribe(audioPath);
+        const { text: transcript, seconds } = await transcribe(audioPath);
+        if (user !== OLD_APP) accounts.addUsage(user, seconds);
+        if (!transcript) throw new UserError('No speech could be heard in this recording.');
         // Transkrip yang disimpan adalah versi yang sudah disaring.
         return await summarize(ai, type, language, transcript, recordedAt, topic);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
-    });
+    }));
     send(202, { status: 'processing' });
   }
 

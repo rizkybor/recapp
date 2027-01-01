@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Intro } from '@/components/intro';
 import { Lock } from '@/components/lock';
 import { Moments } from '@/components/moment';
+import { isSignedIn } from '@/lib/account';
+import { useLive } from '@/lib/db';
 import { resumePending } from '@/lib/process';
 import { fonts, stage, useColors } from '@/lib/theme';
 
@@ -15,7 +17,10 @@ export default function Layout() {
   const c = useColors();
   const [intro, setIntro] = useState(true);
   const endIntro = useCallback(() => setIntro(false), []);
-  useEffect(resumePending, []);
+  const signedIn = useLive(isSignedIn);
+  useEffect(() => {
+    if (signedIn) resumePending();
+  }, [signedIn]);
   return (
     <>
       <StatusBar style="auto" />
@@ -28,16 +33,22 @@ export default function Layout() {
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: c.bg },
         }}>
-        <Stack.Screen name="index" options={{ headerShown: false, title: 'Recapp' }} />
-        <Stack.Screen
-          name="record"
-          options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal', statusBarStyle: 'light', contentStyle: { backgroundColor: stage.bg } }}
-        />
-        <Stack.Screen name="note/[id]" options={{ title: '' }} />
-        <Stack.Screen name="edit/[id]" options={{ title: 'Edit note', presentation: 'modal', gestureEnabled: false }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-        <Stack.Screen name="guide" options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }} />
-        <Stack.Screen name="about" options={{ title: 'About' }} />
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="index" options={{ headerShown: false, title: 'Recapp' }} />
+          <Stack.Screen
+            name="record"
+            options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal', statusBarStyle: 'light', contentStyle: { backgroundColor: stage.bg } }}
+          />
+          <Stack.Screen name="note/[id]" options={{ title: '' }} />
+          <Stack.Screen name="edit/[id]" options={{ title: 'Edit note', presentation: 'modal', gestureEnabled: false }} />
+          <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+          <Stack.Screen name="account" options={{ title: 'Account' }} />
+          <Stack.Screen name="guide" options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }} />
+          <Stack.Screen name="about" options={{ title: 'About' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false, animation: 'fade' }} />
+        </Stack.Protected>
       </Stack>
       <Moments />
       {intro ? <Intro onDone={endIntro} /> : <Lock />}

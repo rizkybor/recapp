@@ -59,9 +59,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
         <Mark size={LOGO} drawn={v.drawn} pulse={v.pulse} />
       </Animated.View>
       <Animated.View style={[s.name, { opacity: v.name, transform: [{ translateY: v.name.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>
-        <T style={s.wordmark} maxFontSizeMultiplier={1.2}>
-          Recapp <T style={s.pro} tone="muted" maxFontSizeMultiplier={1.2}>Professional</T>
-        </T>
+        <T style={s.wordmark} maxFontSizeMultiplier={1.2}>Recapp</T>
         <T v="small" tone="muted">{TAGLINE}</T>
       </Animated.View>
 
@@ -80,7 +78,6 @@ const useStyles = makeStyles((c) => ({
   screen: { ...StyleSheet.absoluteFill, zIndex: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: c.splash },
   name: { position: 'absolute', top: '50%', marginTop: 52, alignItems: 'center', gap: 6 },
   wordmark: { fontFamily: fonts.bold, fontSize: 27, lineHeight: 36, letterSpacing: -0.5 },
-  pro: { fontFamily: fonts.regular, fontSize: 27, lineHeight: 36, letterSpacing: -0.5 },
   footer: { position: 'absolute', alignItems: 'center', gap: space.md },
   track: { width: 168, height: 3, borderRadius: 2, backgroundColor: c.line, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 2, backgroundColor: c.text },

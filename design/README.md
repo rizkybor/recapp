@@ -17,7 +17,7 @@ Huruf R dari satu garis yang menyambung, dengan titik rekam di dalamnya: suara y
 - **3D** (`recapp-3d-*`) untuk ukuran besar, minimal 100 px: halaman About, panduan, dan materi promosi. Jangan dipakai untuk ukuran kecil.
 - Warna logo hanya hitam `#0E1116`, putih, dan merah `#FF4B36`. Jangan memakai latar berwarna.
 - Sisakan ruang kosong di sekelilingnya minimal selebar titik merah. Jangan memiringkan, meregangkan, atau menghilangkan titiknya.
-- Nama ditulis **Recapp**, dan nama lengkapnya **Recapp Professional** dengan kata kedua lebih tipis.
+- Nama ditulis **Recapp**.
 
 Kedua versi dibuat dari bentuk yang sama. Versi 3D dirender dari `design/3d/scene.js` (three.js): `node render.mjs jobs.json`, lalu `node export.mjs <folder repo>`.
 

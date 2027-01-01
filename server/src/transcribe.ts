@@ -1,7 +1,5 @@
 import { openAsBlob } from 'node:fs';
 
-import { UserError } from './errors.ts';
-
 type Word = { word: string; punctuated_word?: string; speaker?: number };
 
 /**
@@ -29,7 +27,10 @@ export function formatWords(words: Word[]): string {
   return turns.map((t) => `Speaker ${order.indexOf(t.speaker) + 1}: ${t.text}`).join('\n\n');
 }
 
-export async function transcribe(audioPath: string): Promise<string> {
+/** seconds dipakai untuk menghitung jatah pengguna, termasuk bila tidak ada ucapan yang terdengar. */
+export type Transcript = { text: string; seconds: number };
+
+export async function transcribe(audioPath: string): Promise<Transcript> {
   const params = new URLSearchParams({
     model: 'nova-3',
     language: 'id',
@@ -44,8 +45,6 @@ export async function transcribe(audioPath: string): Promise<string> {
     signal: AbortSignal.timeout(15 * 60_000),
   });
   if (!res.ok) throw new Error(`Deepgram ${res.status}: ${(await res.text()).slice(0, 500)}`);
-  const data = (await res.json()) as { results?: { channels?: { alternatives?: { words?: Word[] }[] }[] } };
-  const transcript = formatWords(data.results?.channels?.[0]?.alternatives?.[0]?.words ?? []);
-  if (!transcript) throw new UserError('No speech could be heard in this recording.');
-  return transcript;
+  const data = (await res.json()) as { metadata?: { duration?: number }; results?: { channels?: { alternatives?: { words?: Word[] }[] }[] } };
+  return { text: formatWords(data.results?.channels?.[0]?.alternatives?.[0]?.words ?? []), seconds: data.metadata?.duration ?? 0 };
 }

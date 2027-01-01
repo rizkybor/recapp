@@ -10,6 +10,10 @@ WorkingDirectory=/opt/recapp/current
 EnvironmentFile=/opt/recapp/shared/.env
 Environment=NODE_ENV=production HOST=127.0.0.1
 ExecStart=/opt/recapp/node/bin/node src/index.ts
+# Data akun di /var/lib/recapp, hanya bisa dibaca oleh layanan ini.
+StateDirectory=recapp
+StateDirectoryMode=0700
+UMask=0077
 Restart=on-failure
 RestartSec=3
 

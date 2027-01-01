@@ -34,12 +34,6 @@ export type RecordMode = 'manual' | 'auto';
 export const getRecordMode = (): RecordMode => (getSetting('recordMode') === 'auto' ? 'auto' : 'manual');
 export const setRecordMode = (m: RecordMode) => setSetting('recordMode', m);
 
-/** Server Recapp milik aplikasi ini, ditanam saat build dari mobile/.env. */
-export const SERVER = {
-  url: (process.env.EXPO_PUBLIC_SERVER_URL ?? '').replace(/\/+$/, ''),
-  token: process.env.EXPO_PUBLIC_SERVER_TOKEN ?? '',
-};
-
 export type Setup = { provider: AiProvider; key: string; model: string };
 
 // Tetap terbaca saat layar terkunci, karena rekaman bisa selesai diproses di latar belakang.
@@ -66,3 +60,9 @@ export async function saveSetup(s: Setup) {
 /** Perekam hanya bisa dipakai setelah pengaturan lengkap dan lolos tes. */
 export const isReady = () => getSetting('setupReady') === '1';
 export const setReady = (ready: boolean) => setSetting('setupReady', ready ? '1' : '0');
+
+/** Dipanggil saat akun keluar atau berganti. */
+export async function forgetKeys() {
+  setReady(false);
+  for (const p of AI_PROVIDERS) await SecureStore.deleteItemAsync(`aiKey.${p}`, secure);
+}
